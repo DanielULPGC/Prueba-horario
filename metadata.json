@@ -1,0 +1,6 @@
+{
+  "name": "Gestor Horario eDUC",
+  "description": "Aplicativo web para la gestión y generación automatizada de horarios universitarios multi-titulación con aulas y profesorado compartidos, importación/exportación Excel y CSV, y exportación a PDF institucional.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

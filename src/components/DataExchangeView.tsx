@@ -1,0 +1,552 @@
+import React, { useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  Calendar,
+  CheckCircle2,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  RotateCcw,
+  Upload,
+} from 'lucide-react';
+import { AppState, SemesterId } from '../types/schedule';
+import {
+  downloadImportTemplate,
+  exportFullExcel,
+  exportIcsCalendar,
+  exportJsonBackup,
+  exportScheduleCsv,
+  ParsedImportPreview,
+  parseSpreadsheetFile,
+  validateImportedJsonState,
+} from '../utils/excelCsv';
+
+interface DataExchangeViewProps {
+  state: AppState;
+  semesterId: SemesterId;
+  onMergeImport: (
+    patch: Partial<
+      Pick<AppState, 'rooms' | 'professors' | 'subjects' | 'sessions'>
+    >,
+    mode: 'merge' | 'replace'
+  ) => void;
+  onImportJson: (state: AppState) => void;
+  onResetSeed: () => void;
+  onNotify: (msg: string) => void;
+}
+
+export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
+  state,
+  semesterId,
+  onMergeImport,
+  onImportJson,
+  onResetSeed,
+  onNotify,
+}) => {
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const jsonInputRef = useRef<HTMLInputElement | null>(null);
+  const [preview, setPreview] = useState<ParsedImportPreview | null>(null);
+  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
+  const [targetCourseId, setTargetCourseId] = useState<string>(state.courses[0]?.id ?? '');
+  const [targetSemesterId, setTargetSemesterId] = useState<SemesterId>(semesterId);
+  const [icsType, setIcsType] = useState<'course' | 'professor'>('course');
+  const [icsTargetId, setIcsTargetId] = useState<string>(state.courses[0]?.id ?? '');
+  const [confirmReset, setConfirmReset] = useState(false);
+  const [parseError, setParseError] = useState<string | null>(null);
+
+  const handleSpreadsheetChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParseError(null);
+    try {
+      const parsed = await parseSpreadsheetFile(file, state, {
+        fallbackCourseId: targetCourseId,
+        fallbackSemesterId: targetSemesterId,
+      });
+      setPreview(parsed);
+    } catch (err) {
+      setParseError(
+        err instanceof Error
+          ? err.message
+          : 'No se pudo leer el archivo seleccionado. Verifica que sea .xlsx o .csv válido.'
+      );
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  const handleApplyImport = () => {
+    if (!preview) return;
+    onMergeImport(
+      {
+        rooms: preview.rooms.length > 0 ? preview.rooms : undefined,
+        professors: preview.professors.length > 0 ? preview.professors : undefined,
+        subjects: preview.subjects.length > 0 ? preview.subjects : undefined,
+        sessions: preview.sessions.length > 0 ? preview.sessions : undefined,
+      },
+      importMode
+    );
+    setPreview(null);
+    onNotify('Datos importados correctamente al almacenamiento local.');
+  };
+
+  const handleJsonChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setParseError(null);
+    try {
+      if (file.size > 5 * 1024 * 1024) {
+        setParseError('El archivo JSON supera el límite de 5 MB.');
+        return;
+      }
+      const text = await file.text();
+      const raw = JSON.parse(text);
+      const result = validateImportedJsonState(raw);
+      if (!result.valid || !result.data) {
+        setParseError(result.error ?? 'El archivo JSON no es válido.');
+        return;
+      }
+      onImportJson(result.data);
+      onNotify('Copia de seguridad JSON restaurada correctamente.');
+    } catch {
+      setParseError('Error al leer el archivo JSON.');
+    } finally {
+      e.target.value = '';
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Row 1: Export Excel & CSV */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <FileSpreadsheet className="w-5 h-5 text-[#005A8C] shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Exportar datos en Excel y CSV
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Descarga el libro multi-hoja completo (Horarios, Asignaturas, Aulas y Docentes) o
+                el listado tabular CSV compatible con Excel en español.
+              </p>
+            </div>
+          </div>
+
+          <div className="text-xs text-slate-600 flex flex-wrap gap-x-3 gap-y-1 pt-1">
+            <span>
+              <strong className="font-mono tabular-nums text-slate-900">
+                {state.sessions.length}
+              </strong>{' '}
+              sesiones
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="font-mono tabular-nums text-slate-900">
+                {state.subjects.length}
+              </strong>{' '}
+              asignaturas
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="font-mono tabular-nums text-slate-900">
+                {state.rooms.length}
+              </strong>{' '}
+              aulas
+            </span>
+            <span aria-hidden="true">·</span>
+            <span>
+              <strong className="font-mono tabular-nums text-slate-900">
+                {state.professors.length}
+              </strong>{' '}
+              docentes
+            </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-2">
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await exportFullExcel(state);
+                  onNotify('Archivo Excel (.xlsx) descargado.');
+                } catch {
+                  setParseError('No se pudo generar el archivo Excel.');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Exportar Excel (.xlsx)
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                exportScheduleCsv(state, semesterId);
+                onNotify(`CSV del ${semesterId === 'S1' ? '1er Semestre' : '2º Semestre'} descargado.`);
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+            >
+              <FileText className="w-3.5 h-3.5" />
+              CSV ({semesterId})
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                exportScheduleCsv(state);
+                onNotify('CSV completo (ambos semestres) descargado.');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+            >
+              CSV completo
+            </button>
+          </div>
+        </section>
+
+        {/* Import Excel / CSV */}
+        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+          <div className="flex items-start gap-3">
+            <Upload className="w-5 h-5 text-[#005A8C] shrink-0 mt-0.5" />
+            <div>
+              <h2 className="text-sm font-bold text-slate-900">
+                Traspaso inteligente desde Excel (.xlsx) o CSV
+              </h2>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Admite tanto libros tabulares (Aulas, Docentes, Asignaturas, Horarios) como
+                cuadrantes semanales en matriz (LUNES–VIERNES × franjas). Crea automáticamente
+                entidades nuevas si faltan.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Curso destino por defecto (para matrices)
+              </label>
+              <select
+                value={targetCourseId}
+                onChange={(e) => setTargetCourseId(e.target.value)}
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
+              >
+                {state.courses.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.fullTitle}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                Semestre destino por defecto
+              </label>
+              <select
+                value={targetSemesterId}
+                onChange={(e) => setTargetSemesterId(e.target.value as SemesterId)}
+                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
+              >
+                <option value="S1">1er Semestre (S1)</option>
+                <option value="S2">2º Semestre (S2)</option>
+              </select>
+            </div>
+          </div>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept=".xlsx,.csv"
+            onChange={handleSpreadsheetChange}
+            className="hidden"
+          />
+
+          <div className="flex flex-wrap items-center gap-2.5 pt-1">
+            <button
+              type="button"
+              onClick={() => fileInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Seleccionar archivo (.xlsx / .csv)
+            </button>
+
+            <button
+              type="button"
+              onClick={async () => {
+                try {
+                  await downloadImportTemplate();
+                  onNotify('Plantilla Excel descargada.');
+                } catch {
+                  setParseError('No se pudo generar la plantilla Excel.');
+                }
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Descargar plantilla
+            </button>
+          </div>
+
+          {parseError && (
+            <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 shrink-0" />
+              <span>{parseError}</span>
+            </div>
+          )}
+        </section>
+      </div>
+
+      {/* Import Validation Preview */}
+      {preview && (
+        <section className="bg-white border border-[#005A8C]/40 rounded-xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Vista previa de importación: {preview.fileName}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Formato:{' '}
+                <strong className="text-slate-800">
+                  {preview.detectedFormat === 'matrix'
+                    ? 'Cuadrante semanal en matriz'
+                    : preview.detectedFormat === 'mixed'
+                    ? 'Mixto (tabular + matriz)'
+                    : 'Tabular estructurado'}
+                </strong>{' '}
+                · Aulas: <strong className="font-mono">{preview.rooms.length}</strong> · Docentes:{' '}
+                <strong className="font-mono">{preview.professors.length}</strong> · Asignaturas:{' '}
+                <strong className="font-mono">{preview.subjects.length}</strong> · Sesiones:{' '}
+                <strong className="font-mono">{preview.sessions.length}</strong>
+              </p>
+            </div>
+
+            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+              <button
+                type="button"
+                onClick={() => setImportMode('merge')}
+                className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
+                  importMode === 'merge' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Fusionar con existentes
+              </button>
+              <button
+                type="button"
+                onClick={() => setImportMode('replace')}
+                className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
+                  importMode === 'replace' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+                }`}
+              >
+                Reemplazar secciones
+              </button>
+            </div>
+          </div>
+
+          {preview.warnings.length > 0 && (
+            <div className="p-3.5 rounded-lg border border-amber-200 bg-amber-50/70 space-y-1 text-xs text-amber-900">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Avisos de lectura ({preview.warnings.length})
+              </div>
+              <ul className="list-disc pl-5 space-y-0.5">
+                {preview.warnings.slice(0, 6).map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => setPreview(null)}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleApplyImport}
+              disabled={
+                preview.rooms.length === 0 &&
+                preview.professors.length === 0 &&
+                preview.subjects.length === 0 &&
+                preview.sessions.length === 0
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Confirmar importación
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Row 2: iCalendar (.ics) Export */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div className="flex items-start gap-3">
+          <Calendar className="w-5 h-5 text-[#005A8C] shrink-0 mt-0.5" />
+          <div>
+            <h2 className="text-sm font-bold text-slate-900">
+              Exportar calendario semanal (.ics)
+            </h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Descarga el horario del {semesterId === 'S1' ? '1er Semestre' : '2º Semestre'} listo
+              para importar en Google Calendar, Outlook o Apple Calendar (zona horaria Atlantic/Canary).
+            </p>
+          </div>
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2.5 pt-1">
+          <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+            <button
+              type="button"
+              onClick={() => {
+                setIcsType('course');
+                setIcsTargetId(state.courses[0]?.id ?? '');
+              }}
+              className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
+                icsType === 'course' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Por curso
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setIcsType('professor');
+                setIcsTargetId(state.professors[0]?.id ?? '');
+              }}
+              className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
+                icsType === 'professor' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
+              }`}
+            >
+              Por docente
+            </button>
+          </div>
+
+          <select
+            aria-label="Seleccionar destinatario para exportar calendario"
+            value={icsTargetId}
+            onChange={(e) => setIcsTargetId(e.target.value)}
+            className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800 max-w-[320px]"
+          >
+            {icsType === 'course' ? (
+              state.courses.map((c) => (
+                <option key={c.id} value={c.id}>
+                  {c.fullTitle}
+                </option>
+              ))
+            ) : state.professors.length === 0 ? (
+              <option value="">No hay docentes registrados en el catálogo</option>
+            ) : (
+              state.professors.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.name}
+                </option>
+              ))
+            )}
+          </select>
+
+          <button
+            type="button"
+            disabled={!icsTargetId}
+            onClick={() => {
+              if (!icsTargetId) return;
+              exportIcsCalendar(state, semesterId, { type: icsType, id: icsTargetId });
+              onNotify(`Calendario .ics (${semesterId}) descargado.`);
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50 transition-colors whitespace-nowrap"
+          >
+            <Download className="w-3.5 h-3.5" />
+            Descargar .ics ({semesterId})
+          </button>
+        </div>
+      </section>
+
+      {/* Row 3: Local Storage Backup & Reset */}
+      <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
+        <div>
+          <h2 className="text-sm font-bold text-slate-900">
+            Almacenamiento local y copia de seguridad completa (JSON)
+          </h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Todos los cambios se guardan automáticamente en este navegador sin necesidad de cuenta.
+            Usa la copia JSON para trasladar el proyecto completo a otro equipo o restaurar los
+            horarios oficiales 2026-2027 (Educación Social, Educación Primaria y Educación Infantil).
+          </p>
+        </div>
+
+        <input
+          ref={jsonInputRef}
+          type="file"
+          accept=".json"
+          onChange={handleJsonChange}
+          className="hidden"
+        />
+
+        <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-slate-200">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => {
+                exportJsonBackup(state);
+                onNotify('Copia de seguridad JSON guardada.');
+              }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Descargar respaldo JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => jsonInputRef.current?.click()}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
+            >
+              <Upload className="w-3.5 h-3.5" />
+              Restaurar desde JSON
+            </button>
+          </div>
+
+          {!confirmReset ? (
+            <button
+              type="button"
+              onClick={() => setConfirmReset(true)}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50 whitespace-nowrap"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Restaurar facultad 26-27
+            </button>
+          ) : (
+            <div className="flex items-center gap-2">
+              <span className="text-xs text-red-700 font-medium">
+                ¿Restaurar todos los datos iniciales?
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  onResetSeed();
+                  setConfirmReset(false);
+                  onNotify(
+                    'Datos oficiales de las 4 titulaciones (Social, Primaria, Infantil y Doble Grado 26-27) restaurados.'
+                  );
+                }}
+                className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 whitespace-nowrap"
+              >
+                Sí, restaurar
+              </button>
+              <button
+                type="button"
+                onClick={() => setConfirmReset(false)}
+                className="px-3 py-1.5 text-xs font-medium text-slate-600 bg-white border border-slate-300 rounded-lg whitespace-nowrap"
+              >
+                Cancelar
+              </button>
+            </div>
+          )}
+        </div>
+      </section>
+    </div>
+  );
+};

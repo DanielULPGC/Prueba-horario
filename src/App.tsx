@@ -1,0 +1,697 @@
+import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  AlertTriangle,
+  BookOpen,
+  Building2,
+  CalendarDays,
+  Download,
+  FileSpreadsheet,
+  FileText,
+  GraduationCap,
+  Menu,
+  Sparkles,
+  Users,
+  X,
+} from 'lucide-react';
+import { useScheduleStore } from './store/useScheduleStore';
+import { detectConflicts } from './engine/conflictDetector';
+import { generateAutomatedSchedule } from './engine/schedulerSolver';
+import type { SolverWorkerResponse } from './engine/solverWorker';
+import {
+  GenerationOptions,
+  GenerationReport,
+  SemesterId,
+  SolverProgress,
+} from './types/schedule';
+import { ExternalNavTarget, TimetableWorkspace } from './components/TimetableWorkspace';
+import type { CatalogSection } from './components/CatalogsView';
+import { QuickSearchModal, QuickSearchSelection } from './components/QuickSearchModal';
+import { exportJsonBackup } from './utils/excelCsv';
+
+const AutoGenerateModal = lazy(() =>
+  import('./components/AutoGenerateModal').then((m) => ({ default: m.AutoGenerateModal }))
+);
+const CatalogsView = lazy(() =>
+  import('./components/CatalogsView').then((m) => ({ default: m.CatalogsView }))
+);
+const ConflictsView = lazy(() =>
+  import('./components/ConflictsView').then((m) => ({ default: m.ConflictsView }))
+);
+const DataExchangeView = lazy(() =>
+  import('./components/DataExchangeView').then((m) => ({ default: m.DataExchangeView }))
+);
+const InstitutionalPdfView = lazy(() =>
+  import('./components/InstitutionalPdfView').then((m) => ({ default: m.InstitutionalPdfView }))
+);
+const ScenarioComparatorModal = lazy(() =>
+  import('./components/ScenarioComparatorModal').then((m) => ({
+    default: m.ScenarioComparatorModal,
+  }))
+);
+
+type NavSection =
+  | 'timetable'
+  | 'degrees'
+  | 'subjects'
+  | 'rooms'
+  | 'professors'
+  | 'conflicts'
+  | 'data'
+  | 'pdf';
+
+export default function App() {
+  const store = useScheduleStore();
+  const { state } = store;
+
+  const [activeNav, setActiveNav] = useState<NavSection>('timetable');
+  const [semesterId, setSemesterId] = useState<SemesterId>('S1');
+  const [degreeId, setDegreeId] = useState<string>(state.degrees[0]?.id ?? 'deg-edsoc');
+  const [courseId, setCourseId] = useState<string>(state.courses[0]?.id ?? 'course-edsoc-1');
+  const [externalNavTarget, setExternalNavTarget] = useState<ExternalNavTarget | null>(null);
+  const [showAutoGenModal, setShowAutoGenModal] = useState(false);
+  const [showQuickSearch, setShowQuickSearch] = useState(false);
+  const [showScenarioModal, setShowScenarioModal] = useState(false);
+  const [lastReport, setLastReport] = useState<GenerationReport | null>(null);
+  const [isSolverRunning, setIsSolverRunning] = useState(false);
+  const [solverProgress, setSolverProgress] = useState<SolverProgress | null>(null);
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  const workerRef = useRef<Worker | null>(null);
+
+  const showToast = (msg: string) => {
+    setToastMessage(msg);
+    window.setTimeout(() => {
+      setToastMessage((prev) => (prev === msg ? null : prev));
+    }, 3800);
+  };
+
+  // Global keyboard shortcut Ctrl/Cmd + K for Quick Search
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowQuickSearch((open) => !open);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  // Terminate any active background worker on unmount
+  useEffect(() => {
+    return () => {
+      if (workerRef.current) {
+        workerRef.current.terminate();
+        workerRef.current = null;
+      }
+    };
+  }, []);
+
+  // Live conflict detection across the entire faculty (both semesters)
+  const allConflicts = useMemo(() => detectConflicts(state), [state]);
+  const errorCount = useMemo(
+    () => allConflicts.filter((c) => c.severity === 'error').length,
+    [allConflicts]
+  );
+
+  // Ensure active degree & course stay valid after deletions or imports
+  const validDegreeId = state.degrees.some((d) => d.id === degreeId)
+    ? degreeId
+    : state.degrees[0]?.id ?? '';
+  const degreeCourses = state.courses.filter((c) => c.degreeId === validDegreeId);
+  const validCourseId = degreeCourses.some((c) => c.id === courseId)
+    ? courseId
+    : degreeCourses[0]?.id ?? state.courses[0]?.id ?? '';
+
+  const applySolverResult = (result: ReturnType<typeof generateAutomatedSchedule>) => {
+    store.replaceSessionsWithUndo(result.sessions);
+    setLastReport(result.report);
+    if (result.report.issues.length === 0 && result.report.remainingErrors === 0) {
+      showToast(
+        `Horario generado sin conflictos (${result.report.totalPlaced} bloques en ${result.report.durationMs} ms).`
+      );
+    } else {
+      showToast(
+        `Generación completada con ${result.report.issues.length} incidencia(s) pendiente(s).`
+      );
+    }
+  };
+
+  const handleCancelAutoGenerate = () => {
+    if (workerRef.current) {
+      workerRef.current.terminate();
+      workerRef.current = null;
+    }
+    setIsSolverRunning(false);
+    setSolverProgress(null);
+    showToast('Cálculo automático cancelado.');
+  };
+
+  const handleRunAutoGenerate = (options: GenerationOptions) => {
+    if (workerRef.current) {
+      workerRef.current.terminate();
+      workerRef.current = null;
+    }
+
+    try {
+      const worker = new Worker(new URL('./engine/solverWorker.ts', import.meta.url), {
+        type: 'module',
+      });
+      workerRef.current = worker;
+      setIsSolverRunning(true);
+      setSolverProgress({
+        phase: 'csp',
+        percent: 5,
+        message: 'Iniciando motor CB-CTT en segundo plano...',
+      });
+
+      worker.onmessage = (event: MessageEvent<SolverWorkerResponse>) => {
+        const msg = event.data;
+        if (msg.type === 'progress') {
+          setSolverProgress(msg.progress);
+        } else if (msg.type === 'result') {
+          worker.terminate();
+          if (workerRef.current === worker) workerRef.current = null;
+          setIsSolverRunning(false);
+          setSolverProgress(null);
+          applySolverResult(msg.result);
+        } else if (msg.type === 'error') {
+          worker.terminate();
+          if (workerRef.current === worker) workerRef.current = null;
+          setIsSolverRunning(false);
+          setSolverProgress(null);
+          showToast(`Error en el optimizador: ${msg.error}`);
+        }
+      };
+
+      worker.onerror = () => {
+        worker.terminate();
+        if (workerRef.current === worker) workerRef.current = null;
+        // Graceful fallback to synchronous execution if Worker fails to load
+        const result = generateAutomatedSchedule(state, options);
+        setIsSolverRunning(false);
+        setSolverProgress(null);
+        applySolverResult(result);
+      };
+
+      worker.postMessage({ state, options });
+    } catch {
+      const result = generateAutomatedSchedule(state, options);
+      setIsSolverRunning(false);
+      setSolverProgress(null);
+      applySolverResult(result);
+    }
+  };
+
+  const handleQuickSearchSelect = (selection: QuickSearchSelection) => {
+    setActiveNav('timetable');
+    if (selection.type === 'course') {
+      setDegreeId(selection.degreeId);
+      setCourseId(selection.courseId);
+      setExternalNavTarget({ mode: 'course', nonce: Date.now() });
+    } else if (selection.type === 'room') {
+      setExternalNavTarget({ mode: 'room', roomId: selection.roomId, nonce: Date.now() });
+    } else if (selection.type === 'professor') {
+      setExternalNavTarget({
+        mode: 'professor',
+        professorId: selection.professorId,
+        nonce: Date.now(),
+      });
+    } else if (selection.type === 'subject') {
+      setSemesterId(selection.semesterId);
+      setDegreeId(selection.degreeId);
+      setCourseId(selection.courseId);
+      setExternalNavTarget({
+        mode: 'course',
+        highlightSubjectId: selection.subjectId,
+        nonce: Date.now(),
+      });
+    }
+  };
+
+  const handleUpdateCourseFootnote = (cId: string, semId: SemesterId, footnote: string) => {
+    const crs = state.courses.find((c) => c.id === cId);
+    if (!crs) return;
+    store.upsertCourse({
+      ...crs,
+      semesters: {
+        ...crs.semesters,
+        [semId]: {
+          ...crs.semesters[semId],
+          footnote: footnote || undefined,
+        },
+      },
+    });
+    showToast('Nota al pie actualizada.');
+  };
+
+  const navItems: {
+    id: NavSection;
+    label: string;
+    icon: typeof CalendarDays;
+    count?: number;
+    isAlert?: boolean;
+  }[] = [
+    { id: 'timetable', label: 'Cuadrante', icon: CalendarDays },
+    { id: 'degrees', label: 'Titulaciones y cursos', icon: GraduationCap },
+    { id: 'subjects', label: 'Asignaturas', icon: BookOpen, count: state.subjects.length },
+    { id: 'rooms', label: 'Aulas', icon: Building2, count: state.rooms.length },
+    { id: 'professors', label: 'Docentes', icon: Users, count: state.professors.length },
+    {
+      id: 'conflicts',
+      label: 'Conflictos',
+      icon: AlertTriangle,
+      count: errorCount,
+      isAlert: errorCount > 0,
+    },
+    { id: 'data', label: 'Excel y respaldo', icon: FileSpreadsheet },
+    { id: 'pdf', label: 'Documento PDF', icon: FileText },
+  ];
+
+  const activeSectionLabel =
+    navItems.find((n) => n.id === activeNav)?.label ?? 'Cuadrante';
+
+  const activeDegree = state.degrees.find((d) => d.id === validDegreeId);
+
+  return (
+    <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      {/* Sidebar Desktop (256px) */}
+      <aside className="no-print hidden md:flex md:flex-col w-64 shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
+        {/* Brand Wordmark */}
+        <div className="h-16 px-6 flex items-center border-b border-slate-200">
+          <button
+            type="button"
+            onClick={() => setActiveNav('timetable')}
+            className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap"
+          >
+            Gestor Horario <span className="text-[#005A8C]">eDUC</span>
+          </button>
+        </div>
+
+        {/* Navigation Links */}
+        <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Navegación principal">
+          {navItems.map((item) => {
+            const Icon = item.icon;
+            const active = activeNav === item.id;
+            return (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => setActiveNav(item.id)}
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                  active
+                    ? 'bg-[#005A8C]/10 text-[#005A8C] font-semibold'
+                    : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
+                }`}
+              >
+                <span className="flex items-center gap-2.5 truncate">
+                  <Icon className="w-4 h-4 shrink-0" />
+                  <span className="truncate">{item.label}</span>
+                </span>
+                {item.count !== undefined && item.count > 0 && (
+                  <span
+                    className={`font-mono tabular-nums text-[11px] ${
+                      item.isAlert ? 'text-red-700 font-bold' : 'text-slate-400'
+                    }`}
+                  >
+                    {item.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* Quiet Institutional Footer */}
+        <div className="px-6 py-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-0.5">
+          <div className="font-semibold text-slate-700 truncate">
+            {state.config.universityShort} · {state.config.facultyAcronym}
+          </div>
+          <div className="font-mono tabular-nums">Curso {state.config.academicYear}</div>
+          <div>
+            Guardado local activo
+            {store.storageUsageKb > 0 && (
+              <span className="font-mono tabular-nums text-slate-400">
+                {' '}· {store.storageUsageKb} KB
+              </span>
+            )}
+          </div>
+        </div>
+      </aside>
+
+      {/* Mobile Navigation Overlay */}
+      {mobileMenuOpen && (
+        <div className="no-print fixed inset-0 z-50 md:hidden flex">
+          <div
+            className="fixed inset-0 bg-slate-900/40"
+            onClick={() => setMobileMenuOpen(false)}
+          />
+          <aside className="relative w-64 max-w-[80vw] bg-white h-full border-r border-slate-200 flex flex-col z-10">
+            <div className="h-16 px-5 flex items-center justify-between border-b border-slate-200">
+              <span className="text-sm font-bold text-slate-900">
+                Gestor Horario <span className="text-[#005A8C]">eDUC</span>
+              </span>
+              <button
+                type="button"
+                onClick={() => setMobileMenuOpen(false)}
+                className="p-2 text-slate-500"
+                aria-label="Cerrar menú"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+              {navItems.map((item) => {
+                const Icon = item.icon;
+                const active = activeNav === item.id;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => {
+                      setActiveNav(item.id);
+                      setMobileMenuOpen(false);
+                    }}
+                    className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium rounded-lg ${
+                      active
+                        ? 'bg-[#005A8C]/10 text-[#005A8C] font-semibold'
+                        : 'text-slate-600'
+                    }`}
+                  >
+                    <span className="flex items-center gap-2.5">
+                      <Icon className="w-4 h-4" />
+                      {item.label}
+                    </span>
+                    {item.count !== undefined && item.count > 0 && (
+                      <span
+                        className={`font-mono tabular-nums text-[11px] ${
+                          item.isAlert ? 'text-red-700 font-bold' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.count}
+                      </span>
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
+          </aside>
+        </div>
+      )}
+
+      {/* Main Content Column */}
+      <div className="flex-1 min-w-0 flex flex-col">
+        {/* Top Bar (Contextual Breadcrumb + max 2 primary single-line actions) */}
+        <header className="no-print h-16 bg-white border-b border-slate-200 px-4 sm:px-6 flex items-center justify-between gap-4 sticky top-0 z-30">
+          <div className="flex items-center gap-3 min-w-0">
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen(true)}
+              className="md:hidden p-2 -ml-1 text-slate-600 hover:bg-slate-100 rounded-lg"
+              aria-label="Abrir navegación"
+            >
+              <Menu className="w-5 h-5" />
+            </button>
+
+            <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
+              <span className="text-slate-400 hidden sm:inline truncate">
+                {state.config.facultyAcronym} · {state.config.academicYear}
+              </span>
+              <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
+                /
+              </span>
+              <h1 className="font-bold text-slate-900 truncate">{activeSectionLabel}</h1>
+              {activeNav === 'timetable' && activeDegree && (
+                <>
+                  <span className="text-slate-300 hidden lg:inline" aria-hidden="true">
+                    /
+                  </span>
+                  <span className="text-slate-500 hidden lg:inline truncate">
+                    {activeDegree.shortName}
+                  </span>
+                </>
+              )}
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2.5 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveNav('pdf')}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+            >
+              Exportar PDF
+            </button>
+            <button
+              type="button"
+              onClick={() => setShowAutoGenModal(true)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap shrink-0"
+            >
+              <Sparkles className="w-3.5 h-3.5" />
+              Generar horario
+            </button>
+          </div>
+        </header>
+
+        {/* Main Viewport */}
+        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto print:p-0 print:max-w-none space-y-5">
+          {store.storageWarning && (
+            <div className="no-print bg-amber-50 border border-amber-300 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 text-xs text-amber-900">
+                <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
+                <span>{store.storageWarning}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  exportJsonBackup(state);
+                  showToast('Copia de seguridad JSON descargada.');
+                }}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100/60 whitespace-nowrap"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Descargar respaldo JSON
+              </button>
+            </div>
+          )}
+
+          {activeNav === 'timetable' && (
+            <TimetableWorkspace
+              state={state}
+              semesterId={semesterId}
+              degreeId={validDegreeId}
+              courseId={validCourseId}
+              conflicts={allConflicts}
+              canUndo={store.canUndo}
+              canRedo={store.canRedo}
+              scenariosCount={store.scenarios.length}
+              externalNavTarget={externalNavTarget}
+              onChangeSemester={setSemesterId}
+              onChangeDegree={setDegreeId}
+              onChangeCourse={setCourseId}
+              onSaveSession={(ses, propagateShared, syncSubjectProf) => {
+                store.upsertSession(ses, propagateShared, syncSubjectProf);
+                showToast(
+                  propagateShared
+                    ? 'Bloque guardado y sincronizado con los grupos compartidos.'
+                    : syncSubjectProf
+                    ? 'Bloque guardado y docente titular actualizado en la asignatura.'
+                    : 'Bloque horario guardado.'
+                );
+              }}
+              onDeleteSession={(id, deleteShared) => {
+                store.deleteSession(id, deleteShared);
+                showToast(
+                  deleteShared
+                    ? 'Bloque eliminado en todos los grupos compartidos.'
+                    : 'Bloque horario eliminado.'
+                );
+              }}
+              onToggleLock={store.toggleSessionLock}
+              onMoveOrSwapSession={(sid, day, slotId, pRoomId, periodId, mode, propagateShared) => {
+                store.moveOrSwapSession(
+                  sid,
+                  day,
+                  slotId,
+                  pRoomId,
+                  periodId,
+                  mode,
+                  propagateShared
+                );
+                showToast(
+                  mode === 'stack'
+                    ? 'Optativa apilada en paralelo.'
+                    : 'Bloque reubicado en el cuadrante.'
+                );
+              }}
+              onUndo={() => {
+                store.undo();
+                showToast('Cambio deshecho.');
+              }}
+              onRedo={() => {
+                store.redo();
+                showToast('Cambio rehecho.');
+              }}
+              onUpdateCourseFootnote={handleUpdateCourseFootnote}
+              onOpenConflicts={() => setActiveNav('conflicts')}
+              onOpenAutoGenerate={() => setShowAutoGenModal(true)}
+              onOpenQuickSearch={() => setShowQuickSearch(true)}
+              onOpenScenarios={() => setShowScenarioModal(true)}
+            />
+          )}
+
+          <Suspense
+            fallback={
+              <div className="bg-white border border-slate-200 rounded-xl px-6 py-10 text-center text-xs text-slate-500">
+                Cargando sección...
+              </div>
+            }
+          >
+            {(activeNav === 'degrees' ||
+              activeNav === 'subjects' ||
+              activeNav === 'rooms' ||
+              activeNav === 'professors') && (
+              <CatalogsView
+                section={activeNav as CatalogSection}
+                state={state}
+                semesterId={semesterId}
+                onUpdateConfig={store.updateConfig}
+                onUpsertDegree={(d) => {
+                  store.upsertDegree(d);
+                  showToast('Titulación guardada.');
+                }}
+                onDeleteDegree={store.deleteDegree}
+                onUpsertCourse={(c) => {
+                  store.upsertCourse(c);
+                  showToast('Curso guardado.');
+                }}
+                onDeleteCourse={store.deleteCourse}
+                onUpsertRoom={(r) => {
+                  store.upsertRoom(r);
+                  showToast('Aula guardada.');
+                }}
+                onDeleteRoom={store.deleteRoom}
+                onUpsertProfessor={(p) => {
+                  store.upsertProfessor(p);
+                }}
+                onDeleteProfessor={store.deleteProfessor}
+                onUpsertSubject={(s) => {
+                  store.upsertSubject(s);
+                  showToast('Asignatura guardada.');
+                }}
+                onDeleteSubject={store.deleteSubject}
+              />
+            )}
+
+            {activeNav === 'conflicts' && (
+              <ConflictsView
+                state={state}
+                conflicts={allConflicts}
+                onJumpToCourse={(sem, deg, crs) => {
+                  setSemesterId(sem);
+                  setDegreeId(deg);
+                  setCourseId(crs);
+                  setActiveNav('timetable');
+                }}
+                onUpdateSession={(ses) => {
+                  store.upsertSession(ses, true);
+                  showToast('Sesión reubicada en hueco libre.');
+                }}
+                onOpenScenarios={() => setShowScenarioModal(true)}
+                onNotify={showToast}
+              />
+            )}
+
+            {activeNav === 'data' && (
+              <DataExchangeView
+                state={state}
+                semesterId={semesterId}
+                onMergeImport={store.mergeCatalogData}
+                onImportJson={store.importFullState}
+                onResetSeed={store.resetToSeed}
+                onNotify={showToast}
+              />
+            )}
+
+            {activeNav === 'pdf' && (
+              <InstitutionalPdfView
+                state={state}
+                initialDegreeId={validDegreeId}
+                onBack={() => setActiveNav('timetable')}
+              />
+            )}
+          </Suspense>
+        </main>
+      </div>
+
+      {/* Auto-Generate Modal (Background Web Worker) */}
+      {showAutoGenModal && (
+        <Suspense fallback={null}>
+          <AutoGenerateModal
+            state={state}
+            semesterId={semesterId}
+            degreeId={validDegreeId}
+            courseId={validCourseId}
+            lastReport={lastReport}
+            isRunning={isSolverRunning}
+            progress={solverProgress}
+            canUndo={store.canUndo}
+            onRun={handleRunAutoGenerate}
+            onCancel={handleCancelAutoGenerate}
+            onClearScope={(sc, sem, deg, crs, keepLocked) => {
+              store.clearSessionsByScope(sc, sem, deg, crs, keepLocked);
+              setLastReport(null);
+              showToast('Sesiones del ámbito seleccionado vaciadas.');
+            }}
+            onUndo={() => {
+              store.undo();
+              setLastReport(null);
+              showToast('Cambio deshecho.');
+            }}
+            onClose={() => {
+              if (!isSolverRunning) setShowAutoGenModal(false);
+            }}
+          />
+        </Suspense>
+      )}
+
+      {/* Global Quick Search Modal (Ctrl/Cmd + K) */}
+      {showQuickSearch && (
+        <QuickSearchModal
+          state={state}
+          onSelect={handleQuickSearchSelect}
+          onClose={() => setShowQuickSearch(false)}
+        />
+      )}
+
+      {/* Scenario Comparator Modal (Escenario A vs B) */}
+      {showScenarioModal && (
+        <Suspense fallback={null}>
+          <ScenarioComparatorModal
+            state={state}
+            semesterId={semesterId}
+            scenarios={store.scenarios}
+            onSaveScenario={store.saveScenario}
+            onDeleteScenario={store.deleteScenario}
+            onRestoreScenario={(id) => {
+              const ok = store.restoreScenario(id);
+              if (ok) showToast('Escenario aplicado (puedes deshacer si lo necesitas).');
+              return ok;
+            }}
+            onClose={() => setShowScenarioModal(false)}
+          />
+        </Suspense>
+      )}
+
+      {/* Subtle Toast Notification */}
+      {toastMessage && (
+        <div
+          role="status"
+          className="no-print fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg"
+        >
+          {toastMessage}
+        </div>
+      )}
+    </div>
+  );
+}

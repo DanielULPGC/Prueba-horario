@@ -1,0 +1,590 @@
+import assert from 'node:assert/strict';
+import {
+  STORAGE_SCHEMA_VERSION,
+  createSeedState,
+  isLegacyInventedProfessorId,
+} from '../src/data/seedData';
+import {
+  detectConflicts,
+  computeScheduleMetrics,
+  getProfessorSemesterHoursMap,
+  getRoomSemesterHoursMap,
+} from '../src/engine/conflictDetector';
+import { generateAutomatedSchedule } from '../src/engine/schedulerSolver';
+import { buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
+import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
+
+interface TestResult {
+  name: string;
+  passed: boolean;
+  detail: string;
+  ms: number;
+}
+
+const results: TestResult[] = [];
+
+function runTest(name: string, fn: () => string) {
+  const t0 = performance.now();
+  try {
+    const detail = fn();
+    results.push({ name, passed: true, detail, ms: Math.round(performance.now() - t0) });
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : String(err);
+    results.push({ name, passed: false, detail: msg, ms: Math.round(performance.now() - t0) });
+  }
+}
+
+function countDesyncedSharedKeys(state: AppState, semesterId: 'S1' | 'S2'): number {
+  const byKey = new Map<string, ScheduledSession[]>();
+  for (const s of state.sessions) {
+    if (s.semesterId !== semesterId || !s.sharedOfferKey) continue;
+    const arr = byKey.get(s.sharedOfferKey) ?? [];
+    arr.push(s);
+    byKey.set(s.sharedOfferKey, arr);
+  }
+  let desyncs = 0;
+  for (const [, list] of byKey) {
+    const byCourse = new Map<string, Set<string>>();
+    for (const s of list) {
+      const set = byCourse.get(s.courseId) ?? new Set<string>();
+      set.add(`${s.day}|${s.slotId}|${s.roomId}`);
+      byCourse.set(s.courseId, set);
+    }
+    const sets = Array.from(byCourse.values()).sort((a, b) => b.size - a.size);
+    if (sets.length <= 1) continue;
+    const hostSet = sets[0];
+    // Every participating course's shared slots must be an exact subset of the host course's slots
+    const anyOrphan = sets.slice(1).some((subSet) => {
+      for (const sig of subSet) {
+        if (!hostSet.has(sig)) return true;
+      }
+      return false;
+    });
+    if (anyOrphan) desyncs++;
+  }
+  return desyncs;
+}
+
+const seed = createSeedState();
+
+// 1. Seed dataset integrity (no invented professors, 0 errors, 0 warnings, v5 schema)
+runTest('Seed ULPGC 26-27 integrity (v5, 0 docentes inventados, 0 errores, 0 avisos)', () => {
+  assert.equal(STORAGE_SCHEMA_VERSION, 5, 'Expected STORAGE_SCHEMA_VERSION === 5');
+  assert.equal(seed.degrees.length, 4, 'Expected 4 degrees');
+  assert.equal(seed.courses.length, 34, 'Expected 34 courses');
+  assert.equal(seed.subjects.length, 387, 'Expected 387 subjects');
+  assert.equal(seed.sessions.length, 887, 'Expected 887 sessions');
+  assert.equal(seed.professors.length, 0, 'Expected 0 invented professors in seed');
+
+  const assignedSubProfs = seed.subjects.filter((s) => s.professorId.trim().length > 0).length;
+  const assignedSesProfs = seed.sessions.filter((s) => s.professorId.trim().length > 0).length;
+  assert.equal(assignedSubProfs, 0, `Expected 0 seeded subject professorIds, got ${assignedSubProfs}`);
+  assert.equal(assignedSesProfs, 0, `Expected 0 seeded session professorIds, got ${assignedSesProfs}`);
+
+  const s1Conflicts = detectConflicts(seed, 'S1');
+  const s2Conflicts = detectConflicts(seed, 'S2');
+  const totalErrors = [...s1Conflicts, ...s2Conflicts].filter((c) => c.severity === 'error').length;
+  const totalWarnings = [...s1Conflicts, ...s2Conflicts].filter((c) => c.severity === 'warning').length;
+  assert.equal(totalErrors, 0, `Expected 0 seed errors, got ${totalErrors}`);
+  assert.equal(totalWarnings, 0, `Expected 0 seed warnings, got ${totalWarnings}`);
+  assert.ok(
+    (seed.config.nonTeachingPeriods?.length ?? 0) >= 4,
+    'Expected official ULPGC 26-27 nonTeachingPeriods'
+  );
+  return `v5 · 4 grados · 34 cursos · 387 asignaturas · 887 sesiones · 0 docentes ficticios · 0 errores · 0 avisos`;
+});
+
+// 2. Official ULPGC 5-digit subject codes + v4->v5 invented-professor migration classifier
+runTest('Codigos oficiales ULPGC (387/387 asignaturas) y clasificador migracion v4->v5', () => {
+  const missingCodes = seed.subjects.filter((s) => !s.code || !/^\d{5}$/.test(s.code));
+  assert.equal(
+    missingCodes.length,
+    0,
+    `Expected all 387 subjects to have 5-digit ULPGC codes, missing: ${missingCodes
+      .slice(0, 5)
+      .map((s) => `${s.degreeId}:${s.name}`)
+      .join(', ')}`
+  );
+
+  const priPsico = seed.subjects.find(
+    (s) =>
+      s.degreeId === 'deg-edpri' &&
+      s.semesterId === 'S1' &&
+      /PSICOLOG[IÍ]A DEL DESARROLLO/i.test(s.name)
+  );
+  assert.equal(priPsico?.code, '46300', `Expected Primaria Psicología del Desarrollo = 46300, got ${priPsico?.code}`);
+
+  const infPsico = seed.subjects.find(
+    (s) =>
+      s.degreeId === 'deg-edinf' &&
+      s.semesterId === 'S1' &&
+      /PSICOLOG[IÍ]A DEL DESARROLLO/i.test(s.name)
+  );
+  assert.equal(infPsico?.code, '40243', `Expected Infantil Psicología del Desarrollo = 40243, got ${infPsico?.code}`);
+
+  const edsocDer = seed.subjects.find(
+    (s) =>
+      s.degreeId === 'deg-edsoc' &&
+      s.semesterId === 'S1' &&
+      /DERECHOS DE CIUDADAN/i.test(s.name)
+  );
+  assert.equal(edsocDer?.code, '43801', `Expected EdSoc Derechos de Ciudadanía = 43801, got ${edsocDer?.code}`);
+
+  const dgPsicoEsc = seed.subjects.find(
+    (s) =>
+      s.degreeId === 'deg-doble' &&
+      s.semesterId === 'S1' &&
+      /PSICOLOG[IÍ]A DEL DESARROLLO EN EDAD ESCOLAR/i.test(s.name)
+  );
+  assert.equal(dgPsicoEsc?.code, '46300', `Expected Doble Grado host code 46300, got ${dgPsicoEsc?.code}`);
+
+  // Migration classifier: must flag legacy invented IDs and keep real user IDs
+  assert.equal(isLegacyInventedProfessorId('prof-1'), true);
+  assert.equal(isLegacyInventedProfessorId('prof-28'), true);
+  assert.equal(isLegacyInventedProfessorId('prof-ep-ing1'), true);
+  assert.equal(isLegacyInventedProfessorId('prof-ei-edu4'), true);
+  assert.equal(isLegacyInventedProfessorId('prof-1760000000000'), false);
+  assert.equal(isLegacyInventedProfessorId('prof-imp-1760000000000-0'), false);
+  assert.equal(isLegacyInventedProfessorId('prof-custom-real'), false);
+
+  return `387/387 codigos oficiales 5 digitos (46300/40243/43801 + herencia Doble Grado) · filtro migracion v5 OK`;
+});
+
+// 3. Unified peak weekly room hours (deduplicated shared offers + disjoint week periods)
+runTest('Calculo unificado de horas pico semanales de aulas (sin doble conteo)', () => {
+  const s1Rooms = getRoomSemesterHoursMap(seed, 'S1');
+  const s2Rooms = getRoomSemesterHoursMap(seed, 'S2');
+
+  const efS1 = s1Rooms.get('room-ef') ?? 0;
+  const efRawS1 =
+    seed.sessions.filter((s) => s.semesterId === 'S1' && s.roomId === 'room-ef').length * 2;
+  const a25S2 = s2Rooms.get('room-a25') ?? 0;
+  assert.equal(efS1, 16, `Expected room-ef peak S1 hours = 16h, got ${efS1}h`);
+  assert.ok(efS1 < efRawS1, `Expected peak (${efS1}h) < raw session hours (${efRawS1}h)`);
+  assert.equal(a25S2, 44, `Expected room-a25 peak S2 hours = 44h, got ${a25S2}h`);
+
+  // Peak hours must never exceed total physical slots available in a week (5 days * 6 slots * 2h = 60h)
+  for (const r of seed.rooms) {
+    const h1 = s1Rooms.get(r.id) ?? 0;
+    const h2 = s2Rooms.get(r.id) ?? 0;
+    assert.ok(h1 <= 60, `Room ${r.name} S1 peak ${h1}h exceeds 60h`);
+    assert.ok(h2 <= 60, `Room ${r.name} S2 peak ${h2}h exceeds 60h`);
+  }
+
+  return `room-ef S1=${efS1}h · room-a25 S2=${a25S2}h · 34 aulas dentro de cota semanal real`;
+});
+
+// 4. CB-CTT Full Faculty S1 (Multi-start + Ejection Chain + Scoped Phase 2)
+runTest('CB-CTT Full Faculty S1 (0 errores, 100% colocacion, multi-start)', () => {
+  const { sessions, report } = generateAutomatedSchedule(seed, {
+    semesterId: 'S1',
+    scope: 'faculty',
+    degreeId: seed.degrees[0].id,
+    courseId: seed.courses[0].id,
+    respectLocked: true,
+    avoidSameDayRepeat: true,
+    preferDefaultRoom: true,
+    respectProfessorPreferences: true,
+    minimizeBuildingSwitches: true,
+    enforceRoomCapacity: true,
+    enforceProfessorMaxHours: false,
+    optimizeLocalSearch: true,
+    multiStartRuns: 3,
+    syncLinkedGroups: true,
+  });
+  const nextState: AppState = { ...seed, sessions };
+  const conflicts = detectConflicts(nextState, 'S1');
+  const errors = conflicts.filter((c) => c.severity === 'error');
+  const sameDayWarns = conflicts.filter((c) => c.type === 'same_subject_same_day');
+  const desyncs = countDesyncedSharedKeys(nextState, 'S1');
+  assert.equal(errors.length, 0, `S1 errors: ${errors.map((e) => e.title).join('; ')}`);
+  assert.equal(
+    report.issues.length,
+    0,
+    `S1 unplaced: ${report.issues.map((i) => `${i.subjectName} (${i.courseTitle})`).join('; ')}`
+  );
+  assert.equal(desyncs, 0, `S1 desynced shared keys: ${desyncs}`);
+  assert.ok(
+    sameDayWarns.length <= 4,
+    `Expected <= 4 same_subject_same_day warnings in S1, got ${sameDayWarns.length}`
+  );
+  return `${report.totalPlaced}/${report.totalRequested} bloques · 0 errores · ${sameDayWarns.length} avisos mismo dia · ${report.repairMoves ?? 0} reparaciones · run #${report.bestRunIndex ?? 1} · ${report.durationMs}ms`;
+});
+
+// 5. CB-CTT Full Faculty S2 (Multi-start + Ejection Chain + Scoped Phase 2)
+runTest('CB-CTT Full Faculty S2 (0 errores, 100% colocacion, multi-start)', () => {
+  const { sessions, report } = generateAutomatedSchedule(seed, {
+    semesterId: 'S2',
+    scope: 'faculty',
+    degreeId: seed.degrees[0].id,
+    courseId: seed.courses[0].id,
+    respectLocked: true,
+    avoidSameDayRepeat: true,
+    preferDefaultRoom: true,
+    respectProfessorPreferences: true,
+    minimizeBuildingSwitches: true,
+    enforceRoomCapacity: true,
+    enforceProfessorMaxHours: false,
+    optimizeLocalSearch: true,
+    multiStartRuns: 3,
+    syncLinkedGroups: true,
+  });
+  const nextState: AppState = { ...seed, sessions };
+  const conflicts = detectConflicts(nextState, 'S2');
+  const errors = conflicts.filter((c) => c.severity === 'error');
+  const sameDayWarns = conflicts.filter((c) => c.type === 'same_subject_same_day');
+  const desyncs = countDesyncedSharedKeys(nextState, 'S2');
+  assert.equal(errors.length, 0, `S2 errors: ${errors.map((e) => e.title).join('; ')}`);
+  assert.equal(
+    report.issues.length,
+    0,
+    `S2 unplaced: ${report.issues.map((i) => `${i.subjectName} (${i.courseTitle})`).join('; ')}`
+  );
+  assert.equal(desyncs, 0, `S2 desynced shared keys: ${desyncs}`);
+  assert.ok(
+    sameDayWarns.length <= 4,
+    `Expected <= 4 same_subject_same_day warnings in S2, got ${sameDayWarns.length}`
+  );
+  return `${report.totalPlaced}/${report.totalRequested} bloques · 0 errores · ${sameDayWarns.length} avisos mismo dia · ${report.repairMoves ?? 0} reparaciones · run #${report.bestRunIndex ?? 1} · ${report.durationMs}ms`;
+});
+
+// 6. Partial-scope regeneration with strict sharedOfferKey synchronization
+runTest('Regeneracion parcial Ed. Primaria S1 con syncLinkedGroups (0 desincronizaciones)', () => {
+  const { sessions, report } = generateAutomatedSchedule(seed, {
+    semesterId: 'S1',
+    scope: 'degree',
+    degreeId: 'deg-edpri',
+    courseId: seed.courses[0].id,
+    respectLocked: true,
+    avoidSameDayRepeat: true,
+    preferDefaultRoom: true,
+    respectProfessorPreferences: true,
+    minimizeBuildingSwitches: true,
+    enforceRoomCapacity: true,
+    enforceProfessorMaxHours: false,
+    optimizeLocalSearch: true,
+    syncLinkedGroups: true,
+    multiStartRuns: 2,
+  });
+  const nextState: AppState = { ...seed, sessions };
+  const errors = detectConflicts(nextState, 'S1').filter((c) => c.severity === 'error');
+  const desyncs = countDesyncedSharedKeys(nextState, 'S1');
+  assert.equal(errors.length, 0, `Partial Pri S1 errors: ${errors.map((e) => e.title).join('; ')}`);
+  assert.equal(desyncs, 0, `Partial Pri S1 desynced shared keys: ${desyncs}`);
+  return `${report.totalPlaced}/${report.totalRequested} bloques · 0 errores · 0 desincronizaciones Doble Grado`;
+});
+
+// 7. ICS RFC-5545 + ULPGC real calendar dates, codes & holidays EXDATE + professor deduplication
+runTest('ICS RFC-5545: fechas reales ULPGC, codigos, EXDATE festivos y deduplicacion docente', () => {
+  const dg3Ing = seed.courses.find(
+    (c) => c.degreeId === 'deg-doble' && c.yearNumber === 3 && /ingl/i.test(c.fullTitle)
+  );
+  assert.ok(dg3Ing, 'Expected 3ºDG Mención Lengua Inglesa course');
+
+  const icsS2 = buildIcsCalendarContent(seed, 'S2', {
+    type: 'course',
+    id: dg3Ing.id,
+  });
+  assert.ok(icsS2.includes('BEGIN:VCALENDAR'), 'Missing VCALENDAR header');
+  assert.ok(icsS2.includes('TZID=Atlantic/Canary'), 'Missing Atlantic/Canary TZID');
+  assert.ok(icsS2.includes('Código ULPGC:'), 'Expected ULPGC subject code in ICS DESCRIPTION');
+  // 3ºDG Mención Inglés S2 starts March 29, 2027 (Week 8 after Semana Santa!)
+  assert.ok(
+    icsS2.includes('DTSTART;TZID=Atlantic/Canary:20270329T'),
+    'Expected 3ºDG S2 Monday classes to start 2027-03-29 after Semana Santa'
+  );
+  assert.ok(
+    !icsS2.includes('DTSTART;TZID=Atlantic/Canary:20270322T'),
+    '3ºDG S2 must NOT start during Semana Santa (2027-03-22)'
+  );
+
+  // S1 course should include EXDATE for Oct 12 (Monday) & Dec 7-8 (Monday-Tuesday)
+  const pri1c = seed.courses.find(
+    (c) => c.degreeId === 'deg-edpri' && c.yearNumber === 1 && c.groupCode === 'C'
+  );
+  assert.ok(pri1c, 'Expected 1ºC Ed. Primaria course');
+  const icsS1 = buildIcsCalendarContent(seed, 'S1', {
+    type: 'course',
+    id: pri1c.id,
+  });
+  assert.ok(
+    icsS1.includes('EXDATE;TZID=Atlantic/Canary:20261012T'),
+    'Expected EXDATE for Fiesta Nacional 2026-10-12 in S1 ICS'
+  );
+  assert.ok(
+    icsS1.includes('20261207T') || icsS1.includes('20261208T'),
+    'Expected EXDATE for Puente Constitucion/Inmaculada Dec 7-8 in S1 ICS'
+  );
+
+  // Professor ICS deduplication using a synthetic professor on a shared offer
+  const sharedKey = seed.sessions.find((s) => s.semesterId === 'S1' && s.sharedOfferKey)?.sharedOfferKey;
+  assert.ok(sharedKey, 'Expected at least one sharedOfferKey in S1');
+  const synthProf: Professor = {
+    id: 'test-prof-ics',
+    name: 'Docente Prueba ICS',
+    department: 'Educación',
+    maxWeeklyHours: 12,
+    availability: {},
+  };
+  const stateWithProf: AppState = {
+    ...seed,
+    professors: [synthProf],
+    sessions: seed.sessions.map((s) =>
+      s.semesterId === 'S1' && s.sharedOfferKey === sharedKey ? { ...s, professorId: synthProf.id } : s
+    ),
+  };
+  const icsProf = buildIcsCalendarContent(stateWithProf, 'S1', {
+    type: 'professor',
+    id: synthProf.id,
+  });
+  assert.ok(icsProf.includes('BEGIN:VEVENT'), 'Expected professor VEVENTs');
+  assert.ok(icsProf.includes('Grupo(s):'), 'Expected deduplicated participating groups in description');
+
+  return '3ºDG S2 inicia 2027-03-29 · Codigo ULPGC y EXDATE verificados · Deduplicacion docente OK';
+});
+
+// 8. Excel matrix semester detection & compact scenario snapshot sizing
+runTest('Deteccion semestre matriz Excel y reduccion de escenarios por semestre', () => {
+  assert.equal(detectMatrixSemester('Segundo Semestre 2026-27', 'Hoja1', 'S1'), 'S2');
+  assert.equal(detectMatrixSemester('Primer Semestre (9 sept - 22 dic)', 'S1', 'S2'), 'S1');
+  assert.equal(detectMatrixSemester('Horario 1ºA', '2º Semestre', 'S1'), 'S2');
+
+  const fullBytes = JSON.stringify(seed.sessions).length;
+  const s1Bytes = JSON.stringify(seed.sessions.filter((s) => s.semesterId === 'S1')).length;
+  const ratio = s1Bytes / fullBytes;
+  assert.ok(ratio < 0.55, `Expected S1 compact snapshot < 55% of full sessions, got ${(ratio * 100).toFixed(1)}%`);
+
+  const metricsS1 = computeScheduleMetrics(seed, 'S1');
+  assert.ok(metricsS1.totalSessions > 350, 'Expected >350 S1 sessions');
+  return `detectMatrixSemester OK · Snapshot S1=${Math.round(ratio * 100)}% del total · S1 sesiones=${metricsS1.totalSessions}`;
+});
+
+// 9. Synthetic professor audit suite: peak hours across disjoint periods + 4 assignment detectors
+runTest('Auditor docente (docentes sinteticos): horas pico sin doble conteo y 4 alertas', () => {
+  const profA: Professor = {
+    id: 'test-prof-a',
+    name: 'Docente A Prueba',
+    department: 'Psicología, Sociología y Trabajo Social',
+    maxWeeklyHours: 12,
+    availability: {},
+  };
+  const profB: Professor = {
+    id: 'test-prof-b',
+    name: 'Docente B Prueba',
+    department: 'Educación',
+    maxWeeklyHours: 12,
+    availability: {},
+  };
+
+  // 9a. Multi-period peak hours (2ºA Infantil S1 Atención Temprana has W1-6 + W7-10)
+  const sub2a = seed.subjects.find(
+    (s) => s.courseId === 'course-ei-2a' && s.semesterId === 'S1' && s.name.includes('ATENCIÓN TEMPRANA')
+  );
+  assert.ok(sub2a, 'Expected 2ºA Infantil S1 Atención Temprana');
+  const stateMultiPeriod: AppState = {
+    ...seed,
+    professors: [profA, profB],
+    subjects: seed.subjects.map((s) => (s.id === sub2a.id ? { ...s, professorId: profA.id } : s)),
+    sessions: seed.sessions.map((s) => (s.subjectId === sub2a.id ? { ...s, professorId: profA.id } : s)),
+  };
+  const s1ProfHours = getProfessorSemesterHoursMap(stateMultiPeriod, 'S1');
+  const rawSesCount = stateMultiPeriod.sessions.filter(
+    (s) => s.semesterId === 'S1' && s.professorId === profA.id
+  ).length;
+  const peakH = s1ProfHours.get(profA.id) ?? 0;
+  assert.ok(
+    peakH > 0 && peakH < rawSesCount * 2,
+    `Expected peak hours (${peakH}h) < raw session hours (${rawSesCount * 2}h)`
+  );
+
+  // 9b. professor_unassigned (both broken ref and blank session when subject has titular)
+  const targetSes = stateMultiPeriod.sessions.find((s) => s.subjectId === sub2a.id)!;
+  const sUnassignedTitular: AppState = {
+    ...stateMultiPeriod,
+    sessions: stateMultiPeriod.sessions.map((s) =>
+      s.id === targetSes.id ? { ...s, professorId: '' } : s
+    ),
+  };
+  assert.ok(
+    detectConflicts(sUnassignedTitular, 'S1').some(
+      (c) => c.type === 'professor_unassigned' && c.sessionIds.includes(targetSes.id)
+    ),
+    'Expected professor_unassigned when subject has titular but session is blank'
+  );
+
+  const sBrokenRef: AppState = {
+    ...seed,
+    sessions: seed.sessions.map((s, idx) => (idx === 0 ? { ...s, professorId: 'prof-deleted-999' } : s)),
+  };
+  assert.ok(
+    detectConflicts(sBrokenRef, seed.sessions[0].semesterId).some(
+      (c) => c.type === 'professor_unassigned' && c.sessionIds.includes(seed.sessions[0].id)
+    ),
+    'Expected professor_unassigned on broken professorId reference'
+  );
+
+  // 9c. professor_subject_mismatch
+  const sSubMismatch: AppState = {
+    ...stateMultiPeriod,
+    sessions: stateMultiPeriod.sessions.map((s) =>
+      s.id === targetSes.id ? { ...s, professorId: profB.id } : s
+    ),
+  };
+  assert.ok(
+    detectConflicts(sSubMismatch, 'S1').some(
+      (c) => c.type === 'professor_subject_mismatch' && c.sessionIds.includes(targetSes.id)
+    ),
+    'Expected professor_subject_mismatch warning'
+  );
+
+  // 9d. shared_professor_mismatch
+  const sharedSes = seed.sessions.find((s) => s.semesterId === 'S1' && s.sharedOfferKey)!;
+  const sSharedMismatch: AppState = {
+    ...seed,
+    professors: [profA, profB],
+    sessions: seed.sessions.map((s) => {
+      if (s.semesterId === 'S1' && s.sharedOfferKey === sharedSes.sharedOfferKey) {
+        return { ...s, professorId: s.id === sharedSes.id ? profB.id : profA.id };
+      }
+      return s;
+    }),
+  };
+  assert.ok(
+    detectConflicts(sSharedMismatch, 'S1').some(
+      (c) => c.type === 'shared_professor_mismatch' && c.severity === 'error'
+    ),
+    'Expected shared_professor_mismatch error'
+  );
+
+  // 9e. professor_extreme_day (8-10 + 19-21 on the same day)
+  const sampleCourse = seed.courses[0];
+  const sampleSub = seed.subjects.find((s) => s.courseId === sampleCourse.id && s.semesterId === 'S1')!;
+  const sExtreme: AppState = {
+    ...seed,
+    professors: [profA],
+    sessions: [
+      ...seed.sessions,
+      {
+        id: 'test-ext-early',
+        degreeId: sampleCourse.degreeId,
+        courseId: sampleCourse.id,
+        semesterId: 'S1',
+        subjectId: sampleSub.id,
+        day: 'VIERNES',
+        slotId: '8-10',
+        roomId: seed.rooms[0].id,
+        professorId: profA.id,
+        kind: 'normal',
+      },
+      {
+        id: 'test-ext-late',
+        degreeId: sampleCourse.degreeId,
+        courseId: sampleCourse.id,
+        semesterId: 'S1',
+        subjectId: sampleSub.id,
+        day: 'VIERNES',
+        slotId: '19-21',
+        roomId: seed.rooms[0].id,
+        professorId: profA.id,
+        kind: 'normal',
+      },
+    ],
+  };
+  assert.ok(
+    detectConflicts(sExtreme, 'S1').some(
+      (c) => c.type === 'professor_extreme_day' && c.professorId === profA.id
+    ),
+    'Expected professor_extreme_day warning'
+  );
+
+  return `Tramos sin doble conteo (${peakH}h reales vs ${rawSesCount * 2}h brutas) · 5/5 detecciones docentes OK`;
+});
+
+// 10. Solver avoids professor extreme days (8-10 + 19-21) when scheduling afternoon course for morning teacher
+runTest('Motor CB-CTT evita jornadas extremas docentes (8-10 + 19-21 y >6h/dia)', () => {
+  const testProf: Professor = {
+    id: 'test-prof-solver',
+    name: 'Docente Turno Mixto Prueba',
+    department: 'Educación',
+    maxWeeklyHours: 14,
+    availability: {},
+  };
+  // Lock a morning 8-10 session on LUNES for testProf in 1º Ed. Social, then schedule an afternoon course (1ºF Ed. Primaria)
+  const afternoonCourse = seed.courses.find(
+    (c) => c.degreeId === 'deg-edpri' && c.yearNumber === 1 && c.groupCode === 'F'
+  )!;
+  const afternoonSub = seed.subjects.find(
+    (s) => s.courseId === afternoonCourse.id && s.semesterId === 'S1' && !s.sharedOfferKey
+  ) ?? seed.subjects.find((s) => s.courseId === afternoonCourse.id && s.semesterId === 'S1')!;
+  const morningCourse = seed.courses.find((c) => c.id === 'course-edsoc-1')!;
+  const morningSub = seed.subjects.find((s) => s.courseId === morningCourse.id && s.semesterId === 'S1')!;
+
+  const customState: AppState = {
+    ...seed,
+    professors: [testProf],
+    subjects: seed.subjects.map((s) =>
+      s.id === afternoonSub.id ? { ...s, professorId: testProf.id } : s
+    ),
+    sessions: [
+      ...seed.sessions.filter((s) => !(s.courseId === afternoonCourse.id && s.semesterId === 'S1')),
+      {
+        id: 'locked-morning-mon-8-10',
+        degreeId: morningCourse.degreeId,
+        courseId: morningCourse.id,
+        semesterId: 'S1',
+        subjectId: morningSub.id,
+        day: 'LUNES',
+        slotId: '8-10',
+        roomId: 'room-a12',
+        professorId: testProf.id,
+        kind: 'normal',
+        locked: true,
+      },
+    ],
+  };
+
+  const { sessions } = generateAutomatedSchedule(customState, {
+    semesterId: 'S1',
+    scope: 'course',
+    degreeId: afternoonCourse.degreeId,
+    courseId: afternoonCourse.id,
+    respectLocked: true,
+    avoidSameDayRepeat: true,
+    preferDefaultRoom: true,
+    respectProfessorPreferences: true,
+    minimizeBuildingSwitches: true,
+    enforceRoomCapacity: true,
+    enforceProfessorMaxHours: true,
+    optimizeLocalSearch: true,
+    syncLinkedGroups: false,
+    multiStartRuns: 1,
+  });
+
+  const nextState: AppState = { ...customState, sessions };
+  const extremeWarns = detectConflicts(nextState, 'S1').filter(
+    (c) => c.type === 'professor_extreme_day' && c.professorId === testProf.id
+  );
+  assert.equal(
+    extremeWarns.length,
+    0,
+    `Expected solver to avoid 8-10 + 19-21 extreme day for ${testProf.name}, got: ${extremeWarns
+      .map((w) => w.detail)
+      .join('; ')}`
+  );
+
+  return '0 jornadas extremas (8-10 + 19-21 evitado activamente por el motor)';
+});
+
+console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
+let failed = 0;
+for (const r of results) {
+  const icon = r.passed ? 'PASS' : 'FAIL';
+  console.log(`[${icon}] ${r.name} (${r.ms}ms)`);
+  console.log(`       ${r.detail}`);
+  if (!r.passed) failed++;
+}
+console.log(`\nResultado: ${results.length - failed}/${results.length} pruebas superadas.\n`);
+
+if (failed > 0) {
+  process.exit(1);
+}
