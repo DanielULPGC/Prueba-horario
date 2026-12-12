@@ -320,6 +320,12 @@ export default function App() {
               </button>
             );
           })}
+          <a
+            href="./r27/"
+            className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+          >
+            Versión de ensayo R27.7
+          </a>
         </nav>
 
         {/* Quiet Institutional Footer */}
@@ -394,6 +400,12 @@ export default function App() {
                   </button>
                 );
               })}
+              <a
+                href="./r27/"
+                className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
+              >
+                Versión de ensayo R27.7
+              </a>
             </nav>
           </aside>
         </div>
