@@ -12,7 +12,11 @@ import {prepareRelocation,relocationCanApply} from './engine/sessionRelocation';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
+  BarChart3,
   BookOpen,
+  CalendarClock,
+  CalendarPlus,
+  History,
   Building2,
   CalendarDays,
   Download,
@@ -38,6 +42,9 @@ import { ExternalNavTarget, TimetableWorkspace } from './components/TimetableWor
 import type { CatalogSection } from './components/CatalogsView';
 import { QuickSearchModal, QuickSearchSelection } from './components/QuickSearchModal';
 import { exportJsonBackup } from './utils/excelCsv';
+import { useWeeklyLedgers } from './store/useWeeklyLedgers';
+import { useVersions } from './store/useVersions';
+import type { Version } from './engine/versionHistory';
 
 const AutoGenerateModal = lazy(() =>
   import('./components/AutoGenerateModal').then((m) => ({ default: m.AutoGenerateModal }))
@@ -50,6 +57,18 @@ const ConflictsView = lazy(() =>
 );
 const DataExchangeView = lazy(() =>
   import('./components/DataExchangeView').then((m) => ({ default: m.DataExchangeView }))
+);
+const IncidentsView = lazy(() =>
+  import('./components/IncidentsView').then((m) => ({ default: m.IncidentsView }))
+);
+const ReservationsView = lazy(() =>
+  import('./components/ReservationsView').then((m) => ({ default: m.ReservationsView }))
+);
+const VersionsView = lazy(() =>
+  import('./components/VersionsView').then((m) => ({ default: m.VersionsView }))
+);
+const IndicatorsView = lazy(() =>
+  import('./components/IndicatorsView').then((m) => ({ default: m.IndicatorsView }))
 );
 const InstitutionalPdfView = lazy(() =>
   import('./components/InstitutionalPdfView').then((m) => ({ default: m.InstitutionalPdfView }))
@@ -66,6 +85,10 @@ type NavSection =
   | 'subjects'
   | 'rooms'
   | 'occupancy'
+  | 'incidents'
+  | 'reservations'
+  | 'versions'
+  | 'indicators'
   | 'professors'
   | 'conflicts'
   | 'data'
@@ -74,6 +97,8 @@ type NavSection =
 export default function App() {
   const store = useScheduleStore();
   const { state } = store;
+  const weekly = useWeeklyLedgers();
+  const versionHistory = useVersions();
 
   const [activeNav, setActiveNav] = useState<NavSection>('timetable');
   const [semesterId, setSemesterId] = useState<SemesterId>('S1');
@@ -154,6 +179,15 @@ export default function App() {
     store.replaceSessionsIfCurrent(draft.base, draft.result.sessions);
     setDraft(null);
     showToast('Aplicación solicitada; se conserva el historial para deshacer.');
+  };
+
+  const restoreVersion = (version: Version) => {
+    if (weekly.blocked) {showToast('El registro semanal está protegido; no se puede recuperar la versión.');return;}
+    if (!window.confirm(`¿Sustituir el horario, las incidencias y las reservas por «${version.name}»? El horario se puede deshacer; las incidencias y reservas, no.`)) return;
+    if (!weekly.replaceAll(structuredClone(version.weekly))) return;
+    store.importFullState(structuredClone(version.state));
+    setDraft(null);
+    showToast('Versión recuperada.');
   };
 
   const handleCancelAutoGenerate = () => {
@@ -280,6 +314,10 @@ export default function App() {
     { id: 'rooms', label: 'Aulas', icon: Building2, count: state.rooms.length },
     { id: 'occupancy', label: 'Ocupación de aulas', icon: CalendarDays },
     { id: 'professors', label: 'Docentes', icon: Users, count: state.professors.length },
+    { id: 'incidents', label: 'Incidencias', icon: CalendarClock },
+    { id: 'reservations', label: 'Reservas', icon: CalendarPlus },
+    { id: 'indicators', label: 'Indicadores', icon: BarChart3 },
+    { id: 'versions', label: 'Versiones', icon: History },
     {
       id: 'conflicts',
       label: 'Conflictos',
@@ -348,7 +386,7 @@ export default function App() {
             href="./r27/"
             className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
           >
-            Pendiente de integrar (R27.7)
+            Generación por catálogo (R27.7)
           </a>
         </nav>
 
@@ -429,7 +467,7 @@ export default function App() {
                 href="./r27/"
                 className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
               >
-                Pendiente de integrar (R27.7)
+                Generación por catálogo (R27.7)
               </a>
             </nav>
           </aside>
@@ -627,6 +665,10 @@ export default function App() {
               />
             )}
 
+            {activeNav === 'incidents' && <IncidentsView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} weekly={weekly} initialCourseId={validCourseId} notify={showToast}/>}
+            {activeNav === 'reservations' && <ReservationsView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} weekly={weekly} notify={showToast}/>}
+            {activeNav === 'indicators' && <IndicatorsView state={state} semester={semesterId} onSemester={setSemesterId} ledger={weekly.ledgers[semesterId]} versions={versionHistory.versions.length}/>}
+            {activeNav === 'versions' && <VersionsView state={state} weekly={weekly.ledgers} history={versionHistory} onRestore={restoreVersion} notify={showToast}/>}
             {activeNav === 'occupancy' && <RoomOccupancyView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} onCommit={p=>{if(relocationCanApply(p,latestState.current)){store.replaceSessionsIfCurrent(p.base,p.sessions);showToast('Cambio de aula solicitado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
             {activeNav === 'conflicts' && (
               <ConflictsView

@@ -12,6 +12,12 @@ import {
   getRoomSemesterHoursMap,
 } from '../src/engine/conflictDetector';
 import { generateAutomatedSchedule } from '../src/engine/schedulerSolver';
+import { decodeLedgers, encodeLedgers, ledgerErrors, ledgerStatus, semesterAnchor } from '../src/engine/weeklyLedger';
+import { evaluateIncidents, type Incident } from '../src/engine/weeklyIncidents';
+import { searchReservationRooms, validateReservations, type ReservationRequest } from '../src/engine/roomReservations';
+import { compareSnapshots, decodeVersions, encodeVersions } from '../src/engine/versionHistory';
+import { academicDashboard } from '../src/engine/academicDashboard';
+import { sessionInTeachingWeek } from '../src/engine/academicCalendar';
 import { buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
 
@@ -651,6 +657,48 @@ runTest('Motor CB-CTT evita jornadas extremas docentes (8-10 + 19-21 y >6h/dia)'
   );
 
   return '0 jornadas extremas (8-10 + 19-21 evitado activamente por el motor)';
+});
+
+runTest('Registro semanal: incidencia, reserva y huella', () => {
+  const state = createSeedState();
+  const before = JSON.stringify(state);
+  const source = state.sessions.find((s) => s.semesterId === 'S1' && !s.locked && sessionInTeachingWeek(state, s, 3))!;
+  const incident: Incident = { id: 'inc-t', semester: 'S1', week: 3, sessionId: source.id, kind: 'cancel', reason: 'Prueba' };
+  assert.deepEqual(ledgerErrors(state, 'S1', [incident], []), []);
+  const projection = evaluateIncidents(state, 'S1', 3, [incident]);
+  assert.ok(projection.cancelled.some((s) => s.id === source.id));
+  assert.ok(!projection.rows.some((s) => s.id === source.id));
+  const request: ReservationRequest = { id: 'res-t', semester: 'S1', startWeek: 2, endWeek: 4, day: state.config.activeDays[0], slotId: state.config.timeSlots[0].id, kind: 'meeting', title: 'Prueba', attendees: 5 };
+  const found = searchReservationRooms(state, 'S1', request, [], [incident]);
+  assert.deepEqual(found.errors, []);
+  assert.ok(found.rooms.length > 0);
+  const reservation = { ...request, roomId: found.rooms[0].id };
+  assert.deepEqual(validateReservations(state, 'S1', [reservation], [incident]), []);
+  assert.ok(validateReservations(state, 'S1', [reservation, { ...reservation, id: 'res-2' }], [incident]).length > 0);
+  const ledger = { anchor: semesterAnchor(state, 'S1'), incidents: [incident], reservations: [reservation] };
+  assert.equal(ledgerStatus(state, 'S1', ledger), 'current');
+  assert.deepEqual(decodeLedgers(encodeLedgers({ S1: ledger })), { S1: ledger });
+  assert.throws(() => decodeLedgers('{"format":"otro"}'));
+  const changed = { ...state, sessions: state.sessions.filter((s) => s.id !== source.id) };
+  assert.equal(ledgerStatus(changed, 'S1', ledger), 'stale');
+  assert.equal(JSON.stringify(state), before);
+  return `${found.rooms.length} aulas libres; horario ordinario intacto`;
+});
+
+runTest('Versiones e indicadores', () => {
+  const state = createSeedState();
+  const moved = { ...state, sessions: state.sessions.slice(1) };
+  const version = { id: 'v-test', name: 'Base', note: '', created: new Date().toISOString(), state, weekly: {} };
+  assert.equal(decodeVersions(encodeVersions([version])).length, 1);
+  assert.throws(() => decodeVersions('{"format":"otro"}'));
+  const rows = compareSnapshots(version, { state: moved, weekly: {} }, state.sessions[0].semesterId);
+  assert.equal(rows.length, 1);
+  assert.equal(rows[0].change, 'Baja');
+  const report = academicDashboard(state, 'S1', 1);
+  assert.equal(report.coverage.records, state.sessions.filter((s) => s.semesterId === 'S1').length);
+  assert.ok(report.occupancy.availableMinutes > 0);
+  assert.equal(report.exceptional.errors.length, 0);
+  return `${report.coverage.scheduledOffers}/${report.coverage.offers} ofertas con sesiones en S1`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

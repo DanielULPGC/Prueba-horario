@@ -466,7 +466,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
             Los cambios se intentan guardar en este navegador; comprueba los avisos de persistencia y conserva copias externas.
-            El respaldo JSON conserva también los recuentos conjuntos y los requisitos de periodos declarados, cuando existan. Estos registros requieren fuente documental; no se trasladan mediante Excel o CSV. La restauración no acredita la validez institucional del horario.
+            El respaldo JSON conserva también los recuentos conjuntos y los requisitos de periodos declarados, cuando existan. Estos registros requieren fuente documental; no se trasladan mediante Excel o CSV. La restauración no acredita la validez institucional del horario. No incluye las incidencias, las reservas ni el historial de versiones: descárgalos desde sus secciones.
           </p>
         </div>
 
