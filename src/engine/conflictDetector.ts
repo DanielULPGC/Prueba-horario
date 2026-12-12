@@ -1,3 +1,5 @@
+import {resolveTeachingRange,calendarCourseIndex} from './academicCalendar';
+import { resolveAttendance, resolvePhysicalAttendance } from './attendance';
 import {
   AppState,
   ConflictItem,
@@ -24,23 +26,17 @@ export function getRequiredCapacity(
   kind: SessionKind,
   subject?: Subject
 ): number {
-  const enrolled = course?.enrolledStudents ?? 0;
-  if (enrolled <= 0) return 0;
-  if (kind === 'desdoblado') return Math.ceil(enrolled / 2);
-  if (subject?.isMention || subject?.isElective) return Math.ceil(enrolled * 0.55);
-  return enrolled;
+  // Legacy numeric callers use the known component; unknown remains explicit in the independent report.
+  return resolveAttendance(course,kind,subject).count ?? 0;
 }
 
 export function getSessionWeekRange(
   course: CourseGroup | undefined,
-  ses: ScheduledSession
+  ses: ScheduledSession,
+  semesterLabel?: string
 ): [number, number] {
-  const periods = course?.semesters[ses.semesterId]?.weekPeriods;
-  if (periods && periods.length > 0 && ses.periodId) {
-    const found = periods.find((p) => p.id === ses.periodId);
-    if (found) return [found.startWeek, found.endWeek];
-  }
-  return [1, 15];
+  // Unknown ranges remain conservative for collision detection, and are flagged separately.
+  return resolveTeachingRange(course,ses.semesterId,ses.periodId,semesterLabel) ?? [1,15];
 }
 
 export function weekRangesOverlap(a: [number, number], b: [number, number]): boolean {
@@ -66,7 +62,7 @@ export function deduplicateSharedSessions(list: ScheduledSession[]): ScheduledSe
   const unique: ScheduledSession[] = [];
   for (const ses of list) {
     if (ses.sharedOfferKey) {
-      const k = `${ses.semesterId}__${ses.day}__${ses.slotId}__${ses.sharedOfferKey}`;
+      const k = `${ses.semesterId}__${ses.day}__${ses.slotId}__${ses.roomId}__${ses.professorId}__${ses.kind}__${ses.sharedOfferKey}`;
       if (seenShared.has(k)) continue;
       seenShared.add(k);
     }
@@ -84,9 +80,9 @@ function deduplicateSharedSessionsForPeriodCheck(
   for (const ses of list) {
     const range = getSessionWeekRange(courseMap.get(ses.courseId), ses);
     if (ses.sharedOfferKey) {
-      const k = `${ses.semesterId}__${ses.day}__${ses.slotId}__${ses.sharedOfferKey}`;
+      const k = `${ses.semesterId}__${ses.day}__${ses.slotId}__${ses.roomId}__${ses.professorId}__${ses.kind}__${ses.sharedOfferKey}`;
       const ranges = seenShared.get(k) ?? [];
-      if (ranges.some((r) => weekRangesOverlap(r, range))) {
+      if (ranges.some((r) => r[0] === range[0] && r[1] === range[1])) {
         continue;
       }
       ranges.push(range);
@@ -99,13 +95,21 @@ function deduplicateSharedSessionsForPeriodCheck(
 
 function findOverlappingSessions(
   list: ScheduledSession[],
-  courseMap: Map<string, CourseGroup>
+  courseMap: Map<string, CourseGroup>,
+  slotMap?: Map<string, {startHour: number; endHour: number}>,
+  ignoreShared = false,
+  skipPair?: (a: ScheduledSession,b: ScheduledSession) => boolean
 ): ScheduledSession[] {
   if (list.length <= 1) return [];
   const ranges = list.map((s) => getSessionWeekRange(courseMap.get(s.courseId), s));
   const overlapping = new Set<number>();
   for (let i = 0; i < list.length; i++) {
     for (let j = i + 1; j < list.length; j++) {
+      const a = list[i], b = list[j];
+      if (skipPair?.(a,b)) continue;
+      const x = slotMap?.get(a.slotId), y = slotMap?.get(b.slotId);
+      if (ignoreShared && a.sharedOfferKey && a.sharedOfferKey === b.sharedOfferKey && (a.slotId === b.slotId || Boolean(x&&y&&x.startHour===y.startHour&&x.endHour===y.endHour)) && a.roomId === b.roomId && a.kind === b.kind && a.courseId !== b.courseId) continue;
+      if (slotMap && (!x || !y || x.startHour >= y.endHour || y.startHour >= x.endHour)) continue;
       if (weekRangesOverlap(ranges[i], ranges[j])) {
         overlapping.add(i);
         overlapping.add(j);
@@ -126,9 +130,13 @@ export function computeProfessorPeakWeeklyHours(
   let maxHours = 0;
   for (let w = 1; w <= 15; w++) {
     let weekHours = 0;
+    const seen = new Set<string>();
     for (const s of unique) {
       const [sw, ew] = getSessionWeekRange(courseMap.get(s.courseId), s);
       if (w >= sw && w <= ew) {
+        const key = s.sharedOfferKey ? JSON.stringify([s.day,s.slotId,s.roomId,s.professorId,s.kind,s.sharedOfferKey]) : s.id;
+        if (seen.has(key)) continue;
+        seen.add(key);
         weekHours += slotDurationMap.get(s.slotId) ?? 2;
       }
     }
@@ -141,9 +149,9 @@ export function getProfessorSemesterHoursMap(
   state: AppState,
   semesterId: SemesterId
 ): Map<string, number> {
-  const courseMap = new Map(state.courses.map((c) => [c.id, c]));
+  const courseMap = calendarCourseIndex(state);
   const slotDurationMap = new Map(
-    state.config.timeSlots.map((t) => [t.id, Math.max(1, t.endHour - t.startHour)])
+    state.config.timeSlots.map((t) => [t.id, Math.max(0, t.endHour - t.startHour)])
   );
   const byProf = new Map<string, ScheduledSession[]>();
   for (const s of state.sessions) {
@@ -188,9 +196,9 @@ export function getRoomSemesterHoursMap(
   state: AppState,
   semesterId: SemesterId
 ): Map<string, number> {
-  const courseMap = new Map(state.courses.map((c) => [c.id, c]));
+  const courseMap = calendarCourseIndex(state);
   const slotDurationMap = new Map(
-    state.config.timeSlots.map((t) => [t.id, Math.max(1, t.endHour - t.startHour)])
+    state.config.timeSlots.map((t) => [t.id, Math.max(0, t.endHour - t.startHour)])
   );
   const byRoom = new Map<string, ScheduledSession[]>();
   for (const s of state.sessions) {
@@ -217,10 +225,10 @@ export function computeScheduleMetrics(
   const roomMap = new Map(state.rooms.map((r) => [r.id, r]));
   const profMap = new Map(state.professors.map((p) => [p.id, p]));
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s]));
-  const courseMap = new Map(state.courses.map((c) => [c.id, c]));
+  const courseMap = calendarCourseIndex(state);
   const slotMetaMap = new Map(state.config.timeSlots.map((t, i) => [t.id, { ...t, idx: i }]));
   const slotDurationMap = new Map(
-    state.config.timeSlots.map((t) => [t.id, Math.max(1, t.endHour - t.startHour)])
+    state.config.timeSlots.map((t) => [t.id, Math.max(0, t.endHour - t.startHour)])
   );
 
   let morningStudentGaps = 0;
@@ -402,11 +410,12 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
   const roomMap = new Map(state.rooms.map((r) => [r.id, r]));
   const profMap = new Map(state.professors.map((p) => [p.id, p]));
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s]));
-  const courseMap = new Map(state.courses.map((c) => [c.id, c]));
+  const courseMap = calendarCourseIndex(state);
   const slotDurationMap = new Map(
-    state.config.timeSlots.map((t) => [t.id, Math.max(1, t.endHour - t.startHour)])
+    state.config.timeSlots.map((t) => [t.id, Math.max(0, t.endHour - t.startHour)])
   );
 
+  const slotMap = new Map(state.config.timeSlots.map(t => [t.id,t]));
   const relevantSessions = semesterFilter
     ? state.sessions.filter((s) => s.semesterId === semesterFilter)
     : state.sessions;
@@ -428,15 +437,29 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
     const room = roomMap.get(ses.roomId);
     const prof = profMap.get(ses.professorId);
 
+    const sem = course?.semesters[ses.semesterId];
+    const period = sem?.weekPeriods?.find(p => p.id === ses.periodId);
+    const problems: string[] = [];
+    if (!course || !sub || !room || !slotMap.has(ses.slotId) || (ses.professorId && !prof)) problems.push('Referencia inexistente');
+    if (course && sub && (course.degreeId !== ses.degreeId || sub.degreeId !== ses.degreeId || sub.courseId !== ses.courseId || sub.semesterId !== ses.semesterId)) problems.push('Asignatura, curso, titulación o semestre incompatibles');
+    if (!sem?.enabled) problems.push('Semestre no habilitado');
+    if (ses.periodId && !period) problems.push('Periodo inexistente');
+    if (sem?.weekPeriods?.length && !ses.periodId) problems.push('Periodo no especificado');
+    if (!resolveTeachingRange(course,ses.semesterId,ses.periodId,state.config.semesters[ses.semesterId].weeksLabel)) problems.push('Semanas lectivas no evaluables');
+    if (ses.sharedOfferKey && ses.sharedOfferKey!==sub?.sharedOfferKey) problems.push('Clave compartida no corresponde a la oferta');
+    if (!state.config.activeDays.includes(ses.day) || !(period?.days ?? sem?.days ?? []).includes(ses.day)) problems.push('Día no autorizado');
+    const allowed = period?.slotIds ?? sem?.slotIds;
+    if (allowed && !allowed.includes(ses.slotId)) problems.push('Franja no autorizada');
+    if (problems.length) conflicts.push({id:`invalid-${ses.id}`,type:'invalid_session',severity:'error',semesterId:ses.semesterId,day:ses.day,slotId:ses.slotId,sessionIds:[ses.id],courseId:ses.courseId,subjectId:ses.subjectId,title:'Sesión inválida',detail:problems.join('; ')});
     if (ses.roomId) {
-      const kRoom = `${ses.semesterId}__${ses.day}__${ses.slotId}__${ses.roomId}`;
+      const kRoom = `${ses.semesterId}__${ses.day}__${ses.roomId}`;
       const list = byRoomSlot.get(kRoom) ?? [];
       list.push(ses);
       byRoomSlot.set(kRoom, list);
     }
 
     if (ses.professorId) {
-      const kProf = `${ses.semesterId}__${ses.day}__${ses.slotId}__${ses.professorId}`;
+      const kProf = `${ses.semesterId}__${ses.day}__${ses.professorId}`;
       const list = byProfSlot.get(kProf) ?? [];
       list.push(ses);
       byProfSlot.set(kProf, list);
@@ -454,7 +477,7 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
     const semSettings = course?.semesters[ses.semesterId];
     const hasParallel = Boolean(semSettings?.parallelRoomIds && semSettings.parallelRoomIds.length > 1);
     const colKey = hasParallel ? ses.parallelRoomId || ses.roomId : 'single';
-    const kGroup = `${ses.semesterId}__${ses.courseId}__${ses.day}__${ses.slotId}__${colKey}`;
+    const kGroup = `${ses.semesterId}__${ses.courseId}__${ses.day}__${colKey}`;
     const gList = byCourseColumnSlot.get(kGroup) ?? [];
     gList.push(ses);
     byCourseColumnSlot.set(kGroup, gList);
@@ -480,7 +503,7 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
 
     // 5. Professor unavailability
     const availKey = `${ses.day}__${ses.slotId}`;
-    if (prof && prof.availability[availKey] === 'no_disponible') {
+    if (prof && (prof.availability[availKey] === 'no_disponible' || state.config.timeSlots.some(t => { const x=slotMap.get(ses.slotId); return x && t.startHour < x.endHour && x.startHour < t.endHour && prof.availability[`${ses.day}__${t.id}`] === 'no_disponible'; }))) {
       conflicts.push({
         id: `unavail-${ses.id}`,
         type: 'professor_unavailable',
@@ -516,7 +539,8 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
     }
 
     // 7. Room capacity vs enrolled cohort size (50% for desdoblado, 55% for mention/elective)
-    const reqCap = getRequiredCapacity(course, ses.kind, sub);
+    const attendance = resolveAttendance(course, ses.kind, sub);
+    const reqCap = attendance.count ?? 0;
     if (room && reqCap > 0 && room.capacity < reqCap) {
       conflicts.push({
         id: `roomcap-${ses.id}`,
@@ -530,12 +554,12 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
         subjectId: ses.subjectId,
         roomId: ses.roomId,
         title: `Aforo superado en ${room.name}`,
-        detail: `${sub?.name ?? 'Asignatura'} (${course?.fullTitle ?? ''}) requiere ${reqCap} plazas${ses.kind === 'desdoblado' ? ' (grupo desdoblado)' : ''}, pero ${room.name} tiene capacidad para ${room.capacity}.`,
+        detail: `${sub?.name ?? 'Asignatura'} (${course?.fullTitle ?? ''}) requiere ${reqCap} plazas (${attendance.status === 'verified' ? 'registro declarado verificado' : 'estimación'})${ses.kind === 'desdoblado' ? ' (grupo desdoblado)' : ''}, pero ${room.name} tiene capacidad para ${room.capacity}.`,
       });
     }
 
     if (ses.sharedOfferKey) {
-      const kShared = `${ses.semesterId}__${ses.day}__${ses.slotId}__${ses.sharedOfferKey}`;
+      const kShared = JSON.stringify([ses.semesterId,ses.day,slotMap.get(ses.slotId)?.startHour,slotMap.get(ses.slotId)?.endHour,ses.kind,ses.sharedOfferKey]);
       const shList = bySharedOfferSlot.get(kShared) ?? [];
       shList.push(ses);
       bySharedOfferSlot.set(kShared, shList);
@@ -594,33 +618,31 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
   for (const [, rawList] of bySharedOfferSlot.entries()) {
     const list = findOverlappingSessions(rawList, courseMap);
     if (list.length <= 1) continue;
-    const distinctProfs = new Set(list.map((s) => s.professorId).filter(Boolean));
-    if (distinctProfs.size > 1) {
-      const first = list[0];
-      const groups = list
-        .map((s) => courseMap.get(s.courseId)?.fullTitle ?? s.courseId)
-        .join(', ');
-      const profNames = Array.from(distinctProfs)
-        .map((pid) => profMap.get(pid)?.name ?? pid)
-        .join(' vs ');
-      conflicts.push({
-        id: `shared-prof-mismatch-${first.semesterId}-${first.day}-${first.slotId}-${first.sharedOfferKey}`,
-        type: 'shared_professor_mismatch',
-        severity: 'error',
-        semesterId: first.semesterId,
-        day: first.day,
-        slotId: first.slotId,
-        sessionIds: list.map((s) => s.id),
-        title: 'Docente desincronizado en clase compartida',
-        detail: `${DAY_LABELS[first.day]} ${first.slotId} — Los grupos vinculados (${groups}) tienen docentes distintos asignados (${profNames}).`,
-      });
+    for (let week=1;week<=15;week++) {
+      const active=list.filter(s=>{const [a,b]=getSessionWeekRange(courseMap.get(s.courseId),s);return week>=a&&week<=b;});
+      if (active.length<2) continue;
+      const rooms=new Set(active.map(s=>s.roomId));
+      const first=active[0];
+      if (rooms.size>1) { conflicts.push({id:`shared-room-${first.id}-${week}`,type:'shared_room_mismatch',severity:'error',semesterId:first.semesterId,sessionIds:active.map(s=>s.id),title:'Aula desincronizada en clase compartida',detail:`Semana ${week}: aulas distintas.`}); break; }
+      const room=roomMap.get(first.roomId);
+      const attendance=resolvePhysicalAttendance(state,first.semesterId,first.sharedOfferKey,first.kind,week,active.map(s=>({course:courseMap.get(s.courseId),subject:subjectMap.get(s.subjectId)})));
+      const capacity=attendance.count;
+      if(room && capacity>room.capacity) {conflicts.push({id:`shared-cap-${first.id}-${week}`,type:'room_capacity_exceeded',severity:'warning',semesterId:first.semesterId,sessionIds:active.map(s=>s.id),roomId:room.id,title:'Aforo conjunto superado',detail:`Semana ${week}: ${capacity} plazas para ${room.capacity}. ${attendance.recordId?"Recuento conjunto declarado: "+attendance.recordId:attendance.estimated?"Incluye estimaciones; verificar alumnado no duplicado.":"Suma de componentes conocidos."}`}); break;}
+    }
+    for(let w=1;w<=15;w++) {
+      const active=list.filter(s=>{const [a,b]=getSessionWeekRange(courseMap.get(s.courseId),s);return w>=a&&w<=b;});
+      const distinctProfs=new Set(active.map(s=>s.professorId).filter(Boolean));
+      if(distinctProfs.size>1) {
+        const first=active[0];
+        conflicts.push({id:`shared-prof-mismatch-${first.id}-${w}`,type:'shared_professor_mismatch',severity:'error',semesterId:first.semesterId,day:first.day,slotId:first.slotId,sessionIds:active.map(s=>s.id),title:'Docente desincronizado en clase compartida',detail:`Semana ${w}: docentes distintos asignados (${Array.from(distinctProfs).map(id=>profMap.get(id)?.name??id).join(' / ')}).`});
+        break;
+      }
     }
   }
 
   // Emit room overlaps (ignore sharedOfferKey AND disjoint week periods)
   for (const [, rawList] of byRoomSlot.entries()) {
-    const deduped = deduplicateSharedSessionsForPeriodCheck(rawList, courseMap);
-    const list = findOverlappingSessions(deduped, courseMap);
+    const list = findOverlappingSessions(rawList, courseMap, slotMap, true);
     if (list.length > 1) {
       const first = list[0];
       const room = roomMap.get(first.roomId);
@@ -646,8 +668,7 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
 
   // Emit professor overlaps (ignore sharedOfferKey AND disjoint week periods)
   for (const [, rawList] of byProfSlot.entries()) {
-    const deduped = deduplicateSharedSessionsForPeriodCheck(rawList, courseMap);
-    const list = findOverlappingSessions(deduped, courseMap);
+    const list = findOverlappingSessions(rawList, courseMap, slotMap, true);
     if (list.length > 1) {
       const first = list[0];
       const prof = profMap.get(first.professorId);
@@ -673,13 +694,13 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
 
   // Emit group overlaps (allow stacked parallel electives/mentions AND disjoint week periods)
   for (const [, rawList] of byCourseColumnSlot.entries()) {
-    const list = findOverlappingSessions(rawList, courseMap);
+    const list = findOverlappingSessions(rawList, courseMap, slotMap, false, (a,b)=> Boolean(a.subjectId !== b.subjectId && (subjectMap.get(a.subjectId)?.isElective || subjectMap.get(a.subjectId)?.isMention) && (subjectMap.get(b.subjectId)?.isElective || subjectMap.get(b.subjectId)?.isMention)));
     if (list.length > 1) {
       const allParallelChoices = list.every((s) => {
         const sub = subjectMap.get(s.subjectId);
         return Boolean(sub?.isElective || sub?.isMention);
       });
-      if (allParallelChoices) continue;
+      if (allParallelChoices && new Set(list.map(s=>s.subjectId)).size===list.length) continue;
 
       const first = list[0];
       const crs = courseMap.get(first.courseId);
@@ -730,10 +751,14 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
       let hasEarlyLate = false;
       for (let w = 1; w <= 15; w++) {
         let wh = 0;
+        const seen = new Set<string>();
         const activeSlots = new Set<string>();
         for (const s of daySessions) {
           const [sw, ew] = getSessionWeekRange(courseMap.get(s.courseId), s);
           if (w >= sw && w <= ew) {
+            const key = s.sharedOfferKey ? JSON.stringify([s.day,s.slotId,s.roomId,s.kind,s.sharedOfferKey]) : s.id;
+            if (seen.has(key)) continue;
+            seen.add(key);
             wh += slotDurationMap.get(s.slotId) ?? 2;
             activeSlots.add(s.slotId);
           }
@@ -829,6 +854,8 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
       }
     }
 
+    const excessive = sub.hasDesdoble ? subSes.filter(s=>s.kind==='gran_grupo').length > (sub.granGrupoSessions??1) || subSes.filter(s=>s.kind==='desdoblado').length > (sub.desdobladoSessions??2) || subSes.some(s=>s.kind==='normal') : subSes.length > getRequiredSessionCount(sub);
+    if (excessive) conflicts.push({id:`excess-${sub.id}`,type:'excess_sessions',severity:'warning',semesterId:sub.semesterId,sessionIds:subSes.map(s=>s.id),subjectId:sub.id,courseId:sub.courseId,title:'Exceso de sesiones',detail:`${sub.name}: programación superior a la prevista.`});
     if (sub.hasDesdoble) {
       const reqGran = sub.granGrupoSessions ?? 1;
       const reqDesd = sub.desdobladoSessions ?? 2;
@@ -913,7 +940,7 @@ export function getSuggestedFreeSlots(
       : state.rooms.filter((r) => r.type === subject.requiredRoomType);
 
   const capRooms = rawCandidateRooms.filter((r) => r.capacity >= minCap);
-  const candidateRooms = capRooms.length > 0 ? capRooms : rawCandidateRooms;
+  const candidateRooms = capRooms;
   const activeCourseSlots = getCourseActiveTimeSlots(state, course, subject.semesterId);
 
   const suggestions: SlotSuggestion[] = [];
@@ -926,14 +953,14 @@ export function getSuggestedFreeSlots(
       if (
         subject.professorId &&
         otherSessions.some(
-          (s) => s.day === day && s.slotId === slot.id && s.professorId === subject.professorId
+          (s) => s.day === day && state.config.timeSlots.some(t=>t.id===s.slotId && t.startHour<slot.endHour && slot.startHour<t.endHour) && s.professorId === subject.professorId
         )
       ) {
         continue;
       }
 
       for (const room of candidateRooms) {
-        if (otherSessions.some((s) => s.day === day && s.slotId === slot.id && s.roomId === room.id)) {
+        if (otherSessions.some((s) => s.day === day && state.config.timeSlots.some(t=>t.id===s.slotId && t.startHour<slot.endHour && slot.startHour<t.endHour) && s.roomId === room.id)) {
           continue;
         }
 
@@ -950,7 +977,7 @@ export function getSuggestedFreeSlots(
             continue;
           }
         } else if (!subject.isElective && !subject.isMention) {
-          if (otherSessions.some((s) => s.courseId === course.id && s.day === day && s.slotId === slot.id)) {
+          if (otherSessions.some((s) => s.courseId === course.id && s.day === day && state.config.timeSlots.some(t=>t.id===s.slotId && t.startHour<slot.endHour && slot.startHour<t.endHour))) {
             continue;
           }
         }

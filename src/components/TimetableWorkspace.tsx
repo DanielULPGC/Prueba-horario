@@ -385,7 +385,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
     const draggedRange = getSessionWeekRange(activeCourse, {
       ...draggedSession,
       periodId: periodId ?? draggedSession.periodId,
-    });
+    },state.config.semesters[semesterId].weeksLabel);
 
     // Check professor unavailability at target slot
     if (draggedSession.professorId) {
@@ -399,7 +399,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
     for (const other of semesterSessions) {
       if (movingIds.has(other.id)) continue;
       if (other.day !== day || other.slotId !== slotId) continue;
-      const otherRange = getSessionWeekRange(courseMapById.get(other.courseId), other);
+      const otherRange = getSessionWeekRange(courseMapById.get(other.courseId), other,state.config.semesters[other.semesterId].weeksLabel);
       if (!weekRangesOverlap(draggedRange, otherRange)) continue;
 
       if (other.roomId === targetRoomId) {
@@ -460,7 +460,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
       const swapRange = getSessionWeekRange(activeCourse, {
         ...swapTarget,
         periodId: draggedSession.periodId,
-      });
+      },state.config.semesters[semesterId].weeksLabel);
       if (swapTarget.professorId) {
         const sProf = profMap.get(swapTarget.professorId);
         if (sProf?.availability[`${origDay}__${origSlot}`] === 'no_disponible') {
@@ -470,7 +470,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
       for (const other of semesterSessions) {
         if (movingIds.has(other.id)) continue;
         if (other.day !== origDay || other.slotId !== origSlot) continue;
-        const otherRange = getSessionWeekRange(courseMapById.get(other.courseId), other);
+        const otherRange = getSessionWeekRange(courseMapById.get(other.courseId), other,state.config.semesters[other.semesterId].weeksLabel);
         if (!weekRangesOverlap(swapRange, otherRange)) continue;
         if (other.roomId === swapTarget.roomId) {
           return { status: 'conflict', reason: 'Intercambio: aula ocupada en origen' };

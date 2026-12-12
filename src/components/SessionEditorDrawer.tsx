@@ -157,7 +157,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
       professorId,
       kind,
       periodId: effectivePeriodId,
-    });
+    },state.config.semesters[semesterId].weeksLabel);
     const ignoredIds = new Set<string>();
     if (existingSession) ignoredIds.add(existingSession.id);
     if (!unlinkShared && propagateShared) {
@@ -170,7 +170,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
       if (ignoredIds.has(s.id)) continue;
       if (s.day !== selectedDay || s.slotId !== selectedSlotId) continue;
       if (activeSharedKey && s.sharedOfferKey === activeSharedKey) continue;
-      const otherRange = getSessionWeekRange(courseMap.get(s.courseId), s);
+      const otherRange = getSessionWeekRange(courseMap.get(s.courseId), s,state.config.semesters[s.semesterId].weeksLabel);
       if (weekRangesOverlap(draftWeekRange, otherRange)) {
         busyProfsAtSlot.add(s.professorId);
       }

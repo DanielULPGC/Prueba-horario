@@ -1,3 +1,5 @@
+import type {Reservation} from './roomReservations';
+import {resolveTeachingRange,calendarCourseIndex} from './academicCalendar';
 import {
   AppState,
   CourseGroup,
@@ -10,6 +12,7 @@ import {
   SessionKind,
   SolverProgress,
   Subject,
+  TaskDomainDiagnostic,
 } from '../types/schedule';
 import {
   computeScheduleMetrics,
@@ -19,6 +22,8 @@ import {
   getSessionWeekRange,
   weekRangesOverlap,
 } from './conflictDetector';
+import { resolvePhysicalAttendance, type PhysicalMember } from './attendance';
+import { validateScheduleIndependently, validateGenerationTransition } from './independentValidator';
 
 interface TaskMember {
   subject: Subject;
@@ -72,13 +77,15 @@ function createRng(seed: number): () => number {
 export function generateAutomatedSchedule(
   state: AppState,
   options: GenerationOptions,
-  onProgress?: (progress: SolverProgress) => void
+  onProgress?: (progress: SolverProgress) => void,
+  reservations: readonly Reservation[] = [],
+  positionAllowed?: (day:DayId, slot:string, room:string, ranges:[number,number][])=>boolean
 ): SolverResult {
   const runs = Math.max(1, Math.min(5, options.multiStartRuns ?? 1));
   const baseSeed = options.seed ?? 1;
 
   if (runs === 1) {
-    return runSingleSeedSolver(state, { ...options, seed: baseSeed }, onProgress);
+    return runSingleSeedSolver(state, { ...options, seed: baseSeed }, onProgress, reservations, positionAllowed);
   }
 
   const totalStart = performance.now();
@@ -99,7 +106,7 @@ export function generateAutomatedSchedule(
           percent: scaled,
           message: `Semilla ${r + 1}/${runs} · ${p.message}`,
         });
-      }
+      }, reservations, positionAllowed
     );
 
     const nextSt: AppState = { ...state, sessions: runResult.sessions };
@@ -107,8 +114,8 @@ export function generateAutomatedSchedule(
       (c) => c.severity === 'warning'
     ).length;
     const tuple: [number, number, number, number] = [
-      runResult.report.issues.length,
-      runResult.report.remainingErrors,
+      runResult.report.remainingErrors + (runResult.report.independentValidation?.violations.length ?? 0) + (runResult.report.transitionValidation?.violations.filter(v=>v.code!=='MISSING_KIND').length??0),
+      runResult.report.issues.reduce((n,i)=>n+i.missingSessions,0),
       warns,
       runResult.report.metricsAfter?.objectivePenalty ?? 999999,
     ];
@@ -156,7 +163,9 @@ export function generateAutomatedSchedule(
 function runSingleSeedSolver(
   state: AppState,
   options: GenerationOptions,
-  onProgress?: (progress: SolverProgress) => void
+  onProgress?: (progress: SolverProgress) => void,
+  reservations: readonly Reservation[] = [],
+  positionAllowed?: (day:DayId, slot:string, room:string, ranges:[number,number][])=>boolean
 ): SolverResult {
   const startTime = performance.now();
   const {
@@ -221,12 +230,26 @@ function runSingleSeedSolver(
     return false;
   };
 
-  const courseMap = new Map(state.courses.map((c) => [c.id, c]));
+  const courseMap = calendarCourseIndex(state);
   const profMap = new Map(state.professors.map((p) => [p.id, p]));
   const roomMap = new Map(state.rooms.map((r) => [r.id, r]));
   const subjectMap = new Map(state.subjects.map((s) => [s.id, s]));
   const timeSlots = state.config.timeSlots;
   const slotIdxMap = new Map(timeSlots.map((t, i) => [t.id, i]));
+  // R25.2a: reservations are hard constraints in every placement path. A shared
+  // task is blocked if any member is active during the reserved interval.
+  const blockedRanges = new Map<string, [number, number][]>();
+  for(const r of reservations) if(r.semester===semesterId){
+    const t=timeSlots.find(x=>x.id===r.slotId); if(!t)throw Error('Franja de reserva desconocida.');
+    for(const slot of timeSlots) if(slot.startHour<t.endHour&&t.startHour<slot.endHour){
+      const k=`${r.day}__${slot.id}__${r.roomId}`;
+      blockedRanges.set(k,[...(blockedRanges.get(k)??[]),[r.startWeek,r.endWeek]]);
+    }
+  }
+  const reservationBlocked=(day:DayId,slot:string,room:string,ranges:[number,number][])=>
+    (positionAllowed!==undefined&&!positionAllowed(day,slot,room,ranges)) ||
+    (blockedRanges.get(`${day}__${slot}__${room}`)??[]).some(a=>ranges.some(b=>weekRangesOverlap(a,b)));
+
   const slotMetaMap = new Map(timeSlots.map((t, i) => [t.id, { ...t, idx: i }]));
   const slotDurationMap = new Map(
     timeSlots.map((t) => [t.id, Math.max(1, t.endHour - t.startHour)])
@@ -302,7 +325,7 @@ function runSingleSeedSolver(
   for (const ses of fixedSessions) {
     if (ses.semesterId !== semesterId || !ses.sharedOfferKey) continue;
     const list = fixedBySharedKey.get(ses.sharedOfferKey) ?? [];
-    if (!list.some((x) => x.day === ses.day && x.slotId === ses.slotId)) {
+    if (!list.some((x) => x.day === ses.day && x.slotId === ses.slotId && x.kind===ses.kind && x.roomId===ses.roomId && JSON.stringify(getSessionWeekRange(courseMap.get(x.courseId),x))===JSON.stringify(getSessionWeekRange(courseMap.get(ses.courseId),ses)))) {
       list.push(ses);
     }
     fixedBySharedKey.set(ses.sharedOfferKey, list);
@@ -315,7 +338,7 @@ function runSingleSeedSolver(
     return Boolean(course && course.semesters[semesterId]?.enabled);
   });
 
-  const buildCandidateRooms = (sub: Subject, course: CourseGroup, kind: SessionKind): Room[] => {
+  const buildCandidateRooms = (sub: Subject, course: CourseGroup, kind: SessionKind, checkCapacity = enforceRoomCapacity): Room[] => {
     const semSettings = course.semesters[semesterId];
     const hasParallel = Boolean(semSettings.parallelRoomIds && semSettings.parallelRoomIds.length > 1);
     const parallelColumns = hasParallel ? semSettings.parallelRoomIds! : [];
@@ -351,11 +374,11 @@ function runSingleSeedSolver(
     }
 
     let candidateRooms = rawRooms;
-    if (enforceRoomCapacity) {
+    if (checkCapacity) {
       const reqCap = getRequiredCapacity(course, kind, sub);
       if (reqCap > 0) {
         const capValid = rawRooms.filter((r) => r.capacity >= reqCap);
-        if (capValid.length > 0) candidateRooms = capValid;
+        candidateRooms = capValid;
       }
     }
     return candidateRooms;
@@ -377,8 +400,9 @@ function runSingleSeedSolver(
       period && period.slotIds.length > 0
         ? period.slotIds
         : getCourseActiveTimeSlots(state, course, semesterId).map((t) => t.id);
-    const weekRange: [number, number] = period ? [period.startWeek, period.endWeek] : [1, 15];
-    return { periodId, days, slotIds, weekRange };
+    const range = resolveTeachingRange(course,semesterId,periodId,state.config.semesters[semesterId].weeksLabel);
+    const weekRange: [number,number] = range ?? [1,15];
+    return { periodId, days: range ? days.filter(d=>state.config.activeDays.includes(d)) : [], slotIds, weekRange };
   };
 
   // Group subjects by sharedOfferKey so linked classes across degrees/groups are scheduled atomically
@@ -433,18 +457,22 @@ function runSingleSeedSolver(
     const primarySub = orderedSubs[0];
     const primaryCourse = courseMap.get(primarySub.courseId)!;
     const neededPerSub = orderedSubs.map((s) => getNeededKinds(s));
-    const maxUnits = Math.max(...neededPerSub.map((k) => k.length));
+    const units: {kind:SessionKind; ordinal:number}[]=[];
+    for(const kind of ['normal','gran_grupo','desdoblado'] as const){
+      const count=Math.max(...neededPerSub.map(ks=>ks.filter(k=>k===kind).length));
+      for(let ordinal=0;ordinal<count;ordinal++)units.push({kind,ordinal});
+    }
+    const maxUnits=units.length;
     const fixedMirrorList = fixedBySharedKey.get(sharedKey) ?? [];
     const usedMirrorIdx = new Set<number>();
 
     for (let u = 0; u < maxUnits; u++) {
       const activeMembers: TaskMember[] = [];
-      let chosenKind: SessionKind = 'normal';
+      const {kind:chosenKind,ordinal}=units[u];
 
       orderedSubs.forEach((sub, sIdx) => {
         const kinds = neededPerSub[sIdx];
-        if (u >= kinds.length) return;
-        if (activeMembers.length === 0) chosenKind = kinds[u];
+        if (ordinal >= kinds.filter(k=>k===chosenKind).length) return;
         const crs = courseMap.get(sub.courseId)!;
         const semSettings = crs.semesters[semesterId];
         const hasParallel = Boolean(
@@ -473,18 +501,16 @@ function runSingleSeedSolver(
       for (let m = 1; m < activeMembers.length; m++) {
         const mPc = getMemberPeriodConstraints(activeMembers[m].subject, activeMembers[m].course);
         const interDays = allowedDays.filter((d) => mPc.days.includes(d));
-        if (interDays.length > 0) allowedDays = interDays;
+        allowedDays = interDays;
         const interSlots = allowedSlotIds.filter((sl) => mPc.slotIds.includes(sl));
-        if (interSlots.length > 0) allowedSlotIds = interSlots;
+        allowedSlotIds = interSlots;
       }
 
-      // Match fixed mirror slot strictly by kind first, then fallback to first unused mirror slot
-      let mirrorIdx = fixedMirrorList.findIndex(
-        (m, idx) => !usedMirrorIdx.has(idx) && m.kind === chosenKind
-      );
-      if (mirrorIdx < 0) {
-        mirrorIdx = fixedMirrorList.findIndex((_, idx) => !usedMirrorIdx.has(idx));
-      }
+      // A continuation in disjoint weeks is not an anchor for a primary period.
+      // Do not mirror a fixed gran_grupo as a desdoblado (or vice versa).
+      const mirrorIdx = fixedMirrorList.findIndex((m,idx)=>
+        !usedMirrorIdx.has(idx) && m.kind===chosenKind && activeMembers.some(mem=>
+          weekRangesOverlap(mem.weekRange,getSessionWeekRange(courseMap.get(m.courseId),m))));
       const mirrorSource = mirrorIdx >= 0 ? fixedMirrorList[mirrorIdx] : undefined;
       if (mirrorIdx >= 0) usedMirrorIdx.add(mirrorIdx);
 
@@ -497,7 +523,22 @@ function runSingleSeedSolver(
         unitIndex: u,
         allowedDays,
         allowedSlotIds,
-        candidateRooms: buildCandidateRooms(primary.subject, primary.course, chosenKind),
+        candidateRooms: buildCandidateRooms(primary.subject, primary.course, chosenKind).filter(room => {
+          if (!activeMembers.every(m => buildCandidateRooms(m.subject,m.course,chosenKind).some(r=>r.id===room.id))) return false;
+          if (!enforceRoomCapacity) return true;
+          for(let w=1;w<=15;w++) {
+            const members:PhysicalMember[]=activeMembers.filter(m=>w>=m.weekRange[0]&&w<=m.weekRange[1]);
+            if(mirrorSource && room.id===mirrorSource.roomId){
+              for(const f of fixedSessions){
+                if(f.semesterId!==semesterId || f.sharedOfferKey!==sharedKey || f.kind!==chosenKind || f.roomId!==room.id || f.day!==mirrorSource.day || f.slotId!==mirrorSource.slotId)continue;
+                const [a,b]=getSessionWeekRange(courseMap.get(f.courseId),f);
+                if(w>=a&&w<=b)members.push({course:courseMap.get(f.courseId),subject:subjectMap.get(f.subjectId)});
+              }
+            }
+            if(resolvePhysicalAttendance(state,semesterId,sharedKey,chosenKind,w,members).count>room.capacity) return false;
+          }
+          return true;
+        }),
         isParallelChoice: activeMembers.every(
           (m) => Boolean(m.subject.isElective || m.subject.isMention)
         ),
@@ -546,6 +587,32 @@ function runSingleSeedSolver(
       });
     });
   }
+
+  // Static domain audit: no claim about global feasibility is made from nonempty domains.
+  const taskDomains: TaskDomainDiagnostic[] = tasks.map(task => {
+    const commonRooms = buildCandidateRooms(task.primary.subject,task.primary.course,task.kind,false)
+      .filter(room => task.members.every(m => buildCandidateRooms(m.subject,m.course,task.kind,false).some(r => r.id === room.id)));
+    let peak = 0;
+    let attendanceUnknown=false,attendanceEstimated=false;
+    for (let week=1;week<=15;week++) {
+      const members:PhysicalMember[]=task.members.filter(m=>week>=m.weekRange[0]&&week<=m.weekRange[1]);
+      if(task.mirrorFixed)for(const f of fixedSessions){
+        const m=task.mirrorFixed;
+        if(f.semesterId!==semesterId||f.sharedOfferKey!==task.sharedOfferKey||f.kind!==task.kind||f.roomId!==m.roomId||f.day!==m.day||f.slotId!==m.slotId)continue;
+        const [start,end]=getSessionWeekRange(courseMap.get(f.courseId),f);
+        if(week>=start&&week<=end)members.push({course:courseMap.get(f.courseId),subject:subjectMap.get(f.subjectId)});
+      }
+      const a=resolvePhysicalAttendance(state,semesterId,task.sharedOfferKey,task.kind,week,members);
+      attendanceUnknown ||= a.unknown;attendanceEstimated ||= a.estimated;peak=Math.max(peak,a.count);
+    }
+    let code: TaskDomainDiagnostic['code'] = 'DOMAIN_NONEMPTY';
+    if (!task.allowedDays.length || !task.allowedSlotIds.length) code='NO_COMMON_TIME';
+    else if (!commonRooms.length) code='NO_COMMON_ROOM';
+    else if (!task.candidateRooms.length) code='NO_CAPACITY';
+    else if (task.mirrorFixed && (!task.allowedDays.includes(task.mirrorFixed.day) || !task.allowedSlotIds.includes(task.mirrorFixed.slotId) || !task.candidateRooms.some(r=>r.id===task.mirrorFixed!.roomId))) code='FIXED_MIRROR_INCOMPATIBLE';
+    return {taskId:task.taskId,kind:task.kind,subjectIds:task.members.map(m=>m.subject.id),requestedBlocks:task.members.length,code,requiredCapacityEstimate:peak,attendanceUnknown,attendanceEstimated,maximumCompatibleCapacity:commonRooms.length?Math.max(...commonRooms.map(r=>r.capacity)):null,compatibleRoomCount:commonRooms.length,compatibleRoomIds:commonRooms.map(r=>r.id).sort(),admissibleRoomCount:task.candidateRooms.length};
+  });
+  const viableIds = new Set(taskDomains.filter(d=>d.code==='DOMAIN_NONEMPTY').map(d=>d.taskId));
 
   // =========================================================================
   // OCCUPANCY STRUCTURES (shared-offer aware, period-aware, stacked-elective aware)
@@ -746,7 +813,7 @@ function runSingleSeedSolver(
           break;
         }
       }
-      if (ok || allowRelaxed) {
+      if (ok && !reservationBlocked(m.day,m.slotId,m.roomId,task.members.map(x=>x.weekRange)) && task.allowedDays.includes(m.day) && task.allowedSlotIds.includes(m.slotId) && task.candidateRooms.some(r=>r.id===m.roomId)) {
         return [
           {
             day: m.day,
@@ -757,6 +824,7 @@ function runSingleSeedSolver(
           },
         ];
       }
+      return []; // A fixed linked host cannot be silently moved or bypassed.
     }
 
     const existingForSub = subjectDays.get(primarySub.id) ?? [];
@@ -788,7 +856,7 @@ function runSingleSeedSolver(
         const wouldOverloadProf =
           Boolean(enforceProfessorMaxHours && prof && prof.maxWeeklyHours > 0) &&
           curProfHours + dur > (prof?.maxWeeklyHours ?? 999);
-        if (wouldOverloadProf && !allowRelaxed) {
+        if (wouldOverloadProf) {
           // Only hard-skip if professor still has headroom or wait—if total curriculum hours already exceed maxWeeklyHours,
           // relaxing in fallback handles it gracefully while strict CSP avoids unnecessary overload.
           continue;
@@ -814,6 +882,7 @@ function runSingleSeedSolver(
             : undefined;
 
         for (const room of task.candidateRooms) {
+          if(reservationBlocked(day,slot.id,room.id,task.members.map(x=>x.weekRange)))continue;
           if (
             hasConflictInBucket(
               roomBusy.get(`${day}__${slot.id}__${room.id}`),
@@ -1017,7 +1086,7 @@ function runSingleSeedSolver(
   // =========================================================================
   // PHASE 1: CONSTRUCTIVE CSP BACKTRACKING WITH DYNAMIC MRV + FORWARD CHECKING
   // =========================================================================
-  const sortedTasks = [...tasks].sort((a, b) => {
+  const sortedTasks = tasks.filter(t=>viableIds.has(t.taskId)).sort((a, b) => {
     const scoreDifficulty = (t: SessionTask) => {
       let d = 0;
       if (t.mirrorFixed) d += 500;
@@ -1131,7 +1200,10 @@ function runSingleSeedSolver(
     return false;
   };
 
-  solve(sortedTasks);
+  // A full solution is impossible in the current static domain model when a task
+  // has no admissible placement. Use bounded constructive repair for the viable
+  // subset instead of spending the full search budget proving the same fact.
+  if (viableIds.size === tasks.length) solve(sortedTasks);
 
   let finalNewSessions = [...bestPlacement];
   let repairMoves = 0;
@@ -1226,9 +1298,9 @@ function runSingleSeedSolver(
           if (!mSub || !mCrs) continue;
           const mPc = getMemberPeriodConstraints(mSub, mCrs);
           const interD = allowedDays.filter((d) => mPc.days.includes(d));
-          if (interD.length > 0) allowedDays = interD;
+          allowedDays = interD;
           const interS = allowedSlotIds.filter((sl) => mPc.slotIds.includes(sl));
-          if (interS.length > 0) allowedSlotIds = interS;
+          allowedSlotIds = interS;
         }
         const candRooms = buildCandidateRooms(anchorSub, anchorCrs, anchor.kind);
         const prof = profMap.get(anchor.professorId);
@@ -1250,6 +1322,7 @@ function runSingleSeedSolver(
               continue;
             }
             for (const room of candRooms) {
+              if(reservationBlocked(day,slotId,room.id,cluster.map(x=>getSessionWeekRange(courseMap.get(x.courseId),x))))continue;
               if (
                 hasConflictInBucket(
                   roomBusy.get(`${day}__${slotId}__${room.id}`),
@@ -1310,6 +1383,7 @@ function runSingleSeedSolver(
 
             for (const room of task.candidateRooms) {
               if (repaired) break;
+              if(reservationBlocked(day,slotId,room.id,task.members.map(x=>x.weekRange)))continue;
 
               // Collect all colliding occupant sessionIds for this (day, slotId, room)
               const blockerIds = new Set<string>();
@@ -1728,6 +1802,7 @@ function runSingleSeedSolver(
         const hasPar = Boolean(semCfg.parallelRoomIds && semCfg.parallelRoomIds.length > 1);
         const colKey = hasPar ? ses.parallelRoomId || ses.roomId : 'single';
         const sesRange = getSessionWeekRange(crs, ses);
+        if(reservationBlocked(ses.day,ses.slotId,ses.roomId,[sesRange]))return false;
         const sesSub = subjectMap.get(ses.subjectId);
         const sesIsChoice = Boolean(sesSub?.isElective || sesSub?.isMention);
 
@@ -1886,6 +1961,10 @@ function runSingleSeedSolver(
     improvements: localSearchImprovements,
   });
 
+  // Local search and repair paths are not trusted as final validators.
+  const mandatory = (sessions: ScheduledSession[]) => detectConflicts({...state,sessions},semesterId).filter(c=>c.severity==='error'||(enforceRoomCapacity&&c.type==='room_capacity_exceeded')||(enforceProfessorMaxHours&&c.type==='professor_overload'));
+  if (mandatory(allSessions).length > mandatory([...fixedSessions,...finalNewSessions]).length) allSessions = [...fixedSessions,...finalNewSessions];
+
   // Build diagnostic issues for any subject still short of sessions
   const issues: GenerationIssue[] = [];
   for (const sub of inScopeSubjects) {
@@ -1915,6 +1994,13 @@ function runSingleSeedSolver(
           reason = `Disponibilidad muy restringida de ${prof.name} o coincidencia con otros grupos.`;
         }
       }
+      const blocked = taskDomains.filter(d=>d.subjectIds.includes(sub.id)&&d.code!=='DOMAIN_NONEMPTY');
+      if(blocked.length) {
+        const reasons = blocked.map(d=> d.code==='NO_CAPACITY' ? `Aforo estimado ${d.requiredCapacityEstimate}; máximo compatible ${d.maximumCompatibleCapacity} plazas` : d.code==='NO_COMMON_TIME' ? 'Sin día/franja común autorizada' : d.code==='NO_COMMON_ROOM' ? 'Sin aula común compatible con los grupos vinculados' : 'Sesión anfitriona fija incompatible');
+        reason = Array.from(new Set(reasons)).join('; ') + '. Diagnóstico de dominio, no prueba de inviabilidad global.';
+      } else {
+        reason += ' La búsqueda acotada no demuestra inviabilidad global.';
+      }
       issues.push({
         subjectId: sub.id,
         subjectName: sub.name,
@@ -1927,7 +2013,7 @@ function runSingleSeedSolver(
 
   const nextState: AppState = { ...state, sessions: allSessions };
   const remainingErrors = detectConflicts(nextState, semesterId).filter(
-    (c) => c.severity === 'error'
+    (c) => c.severity === 'error' || (enforceRoomCapacity && c.type === 'room_capacity_exceeded') || (enforceProfessorMaxHours && c.type === 'professor_overload')
   ).length;
   const metricsAfter = computeScheduleMetrics(
     nextState,
@@ -1970,6 +2056,9 @@ function runSingleSeedSolver(
       localSearchImprovements,
       repairMoves,
       metricsAfter,
+      taskDomains,
+      independentValidation: validateScheduleIndependently(nextState, semesterId, {enforceRoomCapacity,enforceProfessorMaxHours}),
+      transitionValidation: validateGenerationTransition(state,allSessions,options,{primaryPeriods:primaryPeriodBySubject,preservedIds:new Set(fixedSessions.map(s=>s.id))}),
     },
   };
 }

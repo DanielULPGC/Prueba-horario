@@ -1,3 +1,14 @@
+import {TeacherImportPanel} from './components/TeacherImportPanel';
+import {teacherImportCanApply} from './engine/teacherImport';
+import {FacultyOptimizationPanel} from './components/FacultyOptimizationPanel';
+import {facultyCanApply} from './engine/facultyOptimization';
+import {ScheduleAlternativesPanel} from './components/ScheduleAlternativesPanel';
+import {TeacherPlanningPanel} from './components/TeacherPlanningPanel';
+import {teacherAssignmentCanApply} from './engine/teacherPlanning';
+import {StudentOptimizationPanel} from './components/StudentOptimizationPanel';
+import {RoomOccupancyView} from './components/RoomOccupancyView';
+import {RelocationAssistant} from './components/RelocationAssistant';
+import {prepareRelocation,relocationCanApply} from './engine/sessionRelocation';
 import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -16,10 +27,10 @@ import {
 import { useScheduleStore } from './store/useScheduleStore';
 import { detectConflicts } from './engine/conflictDetector';
 import { generateAutomatedSchedule } from './engine/schedulerSolver';
+import { createGenerationDraft, draftCanApply, draftCapacityEstimateOnly, type GenerationDraft } from './engine/generationDraft';
 import type { SolverWorkerResponse } from './engine/solverWorker';
 import {
   GenerationOptions,
-  GenerationReport,
   SemesterId,
   SolverProgress,
 } from './types/schedule';
@@ -54,6 +65,7 @@ type NavSection =
   | 'degrees'
   | 'subjects'
   | 'rooms'
+  | 'occupancy'
   | 'professors'
   | 'conflicts'
   | 'data'
@@ -71,7 +83,9 @@ export default function App() {
   const [showAutoGenModal, setShowAutoGenModal] = useState(false);
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [showScenarioModal, setShowScenarioModal] = useState(false);
-  const [lastReport, setLastReport] = useState<GenerationReport | null>(null);
+  const [draft, setDraft] = useState<GenerationDraft | null>(null);
+  const latestState = useRef(state);
+  latestState.current = state;
   const [isSolverRunning, setIsSolverRunning] = useState(false);
   const [solverProgress, setSolverProgress] = useState<SolverProgress | null>(null);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
@@ -123,18 +137,23 @@ export default function App() {
     ? courseId
     : degreeCourses[0]?.id ?? state.courses[0]?.id ?? '';
 
-  const applySolverResult = (result: ReturnType<typeof generateAutomatedSchedule>) => {
-    store.replaceSessionsWithUndo(result.sessions);
-    setLastReport(result.report);
-    if (result.report.issues.length === 0 && result.report.remainingErrors === 0) {
-      showToast(
-        `Horario generado sin conflictos (${result.report.totalPlaced} bloques en ${result.report.durationMs} ms).`
-      );
-    } else {
-      showToast(
-        `Generación completada con ${result.report.issues.length} incidencia(s) pendiente(s).`
-      );
+  const reviewSolverResult = (result: ReturnType<typeof generateAutomatedSchedule>, base: typeof state, options: GenerationOptions) => {
+    try {
+      setDraft(createGenerationDraft(base, options, result));
+      showToast('Propuesta calculada. Revisa el horario y los aforos antes de aplicar.');
+    } catch (error) {
+      showToast(`No se pudo preparar la propuesta: ${error instanceof Error ? error.message : String(error)}`);
     }
+  };
+  const applyReviewedDraft = () => {
+    const strictOk = Boolean(draft && draftCanApply(draft, latestState.current));
+    const estimateOnly = draft && !strictOk ? draftCapacityEstimateOnly(draft, latestState.current) : null;
+    if (!draft || (!strictOk && !estimateOnly)) {showToast('Propuesta no aplicable. Genera de nuevo o resuelve las incidencias.');return;}
+    const warning = estimateOnly ? `La propuesta supera el aforo según cifras estimadas, no verificadas (avisos en el semestre: horario actual ${estimateOnly.base}, propuesta ${estimateOnly.proposal}). ` : '';
+    if (!window.confirm(`${warning}¿Aplicar al horario de trabajo la propuesta revisada? Puedes deshacer esta operación.`)) return;
+    store.replaceSessionsIfCurrent(draft.base, draft.result.sessions);
+    setDraft(null);
+    showToast('Aplicación solicitada; se conserva el historial para deshacer.');
   };
 
   const handleCancelAutoGenerate = () => {
@@ -148,6 +167,7 @@ export default function App() {
   };
 
   const handleRunAutoGenerate = (options: GenerationOptions) => {
+    setDraft(null);
     if (workerRef.current) {
       workerRef.current.terminate();
       workerRef.current = null;
@@ -166,6 +186,7 @@ export default function App() {
       });
 
       worker.onmessage = (event: MessageEvent<SolverWorkerResponse>) => {
+        if(workerRef.current !== worker) return;
         const msg = event.data;
         if (msg.type === 'progress') {
           setSolverProgress(msg.progress);
@@ -174,7 +195,7 @@ export default function App() {
           if (workerRef.current === worker) workerRef.current = null;
           setIsSolverRunning(false);
           setSolverProgress(null);
-          applySolverResult(msg.result);
+          reviewSolverResult(msg.result, state, options);
         } else if (msg.type === 'error') {
           worker.terminate();
           if (workerRef.current === worker) workerRef.current = null;
@@ -185,13 +206,14 @@ export default function App() {
       };
 
       worker.onerror = () => {
+        if(workerRef.current !== worker) return;
         worker.terminate();
         if (workerRef.current === worker) workerRef.current = null;
         // Graceful fallback to synchronous execution if Worker fails to load
         const result = generateAutomatedSchedule(state, options);
         setIsSolverRunning(false);
         setSolverProgress(null);
-        applySolverResult(result);
+        reviewSolverResult(result, state, options);
       };
 
       worker.postMessage({ state, options });
@@ -199,7 +221,7 @@ export default function App() {
       const result = generateAutomatedSchedule(state, options);
       setIsSolverRunning(false);
       setSolverProgress(null);
-      applySolverResult(result);
+      reviewSolverResult(result, state, options);
     }
   };
 
@@ -256,6 +278,7 @@ export default function App() {
     { id: 'degrees', label: 'Titulaciones y cursos', icon: GraduationCap },
     { id: 'subjects', label: 'Asignaturas', icon: BookOpen, count: state.subjects.length },
     { id: 'rooms', label: 'Aulas', icon: Building2, count: state.rooms.length },
+    { id: 'occupancy', label: 'Ocupación de aulas', icon: CalendarDays },
     { id: 'professors', label: 'Docentes', icon: Users, count: state.professors.length },
     {
       id: 'conflicts',
@@ -298,6 +321,7 @@ export default function App() {
                 key={item.id}
                 type="button"
                 onClick={() => setActiveNav(item.id)}
+                aria-current={active ? 'page' : undefined}
                 className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#005A8C]/10 text-[#005A8C] font-semibold'
@@ -324,7 +348,7 @@ export default function App() {
             href="./r27/"
             className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
           >
-            Versión de ensayo R27.7
+            Pendiente de integrar (R27.7)
           </a>
         </nav>
 
@@ -374,6 +398,7 @@ export default function App() {
                   <button
                     key={item.id}
                     type="button"
+                    aria-current={active ? 'page' : undefined}
                     onClick={() => {
                       setActiveNav(item.id);
                       setMobileMenuOpen(false);
@@ -404,7 +429,7 @@ export default function App() {
                 href="./r27/"
                 className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
               >
-                Versión de ensayo R27.7
+                Pendiente de integrar (R27.7)
               </a>
             </nav>
           </aside>
@@ -466,13 +491,14 @@ export default function App() {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 p-4 sm:p-6 max-w-[1440px] w-full mx-auto print:p-0 print:max-w-none space-y-5">
+        <main className="flex-1 min-w-0 p-3 sm:p-6 max-w-[1440px] w-full mx-auto print:p-0 print:max-w-none space-y-5">
           {store.storageWarning && (
             <div className="no-print bg-amber-50 border border-amber-300 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs text-amber-900">
                 <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
                 <span>{store.storageWarning}</span>
               </div>
+              {store.recoveryRaw!==null && <button type="button" className="text-xs underline" onClick={()=>{const url=URL.createObjectURL(new Blob([store.recoveryRaw!],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='respaldo_original_recuperacion.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Descargar datos originales conservados</button>}
               <button
                 type="button"
                 onClick={() => {
@@ -488,6 +514,7 @@ export default function App() {
           )}
 
           {activeNav === 'timetable' && (
+            <>
             <TimetableWorkspace
               state={state}
               semesterId={semesterId}
@@ -521,20 +548,18 @@ export default function App() {
               }}
               onToggleLock={store.toggleSessionLock}
               onMoveOrSwapSession={(sid, day, slotId, pRoomId, periodId, mode, propagateShared) => {
-                store.moveOrSwapSession(
-                  sid,
-                  day,
-                  slotId,
-                  pRoomId,
-                  periodId,
-                  mode,
-                  propagateShared
-                );
-                showToast(
-                  mode === 'stack'
-                    ? 'Optativa apilada en paralelo.'
-                    : 'Bloque reubicado en el cuadrante.'
-                );
+                const base=latestState.current, source=base.sessions.find(s=>s.id===sid);
+                if(!source)return;
+                if(periodId!==undefined&&periodId!==source.periodId){showToast('No se puede arrastrar a otro periodo lectivo.');return;}
+                const targetRoom=pRoomId??source.roomId;
+                const occupants=base.sessions.filter(s=>s.id!==sid&&s.courseId===source.courseId&&s.semesterId===source.semesterId&&s.day===day&&s.slotId===slotId&&s.periodId===source.periodId&&(!pRoomId||(s.parallelRoomId??s.roomId)===pRoomId));
+                if(mode==='swap'&&occupants.length>1){showToast('Hay varias sesiones en destino. Usa el asistente para elegir el intercambio.');return;}
+                const swap=mode==='swap'?occupants[0]:undefined;
+                const p=prepareRelocation(base,sid,{day,slotId,roomId:swap?.roomId??targetRoom},swap?.id);
+                if(!relocationCanApply(p,base)){showToast(p.reasons[0]??'Cambio no disponible.');return;}
+                if(!window.confirm(`¿Reubicar ${p.ids.length} registro(s) manteniendo sus periodos y vínculos?`))return;
+                store.replaceSessionsIfCurrent(base,p.sessions);
+                showToast('Reubicación solicitada. Puedes deshacerla.');
               }}
               onUndo={() => {
                 store.undo();
@@ -550,6 +575,11 @@ export default function App() {
               onOpenQuickSearch={() => setShowQuickSearch(true)}
               onOpenScenarios={() => setShowScenarioModal(true)}
             />
+            <details className="no-print bg-white border border-slate-200 rounded-xl p-4"><summary className="cursor-pointer font-semibold text-sm text-[#005A8C]">Asistente de reubicación · cambiar aula, franja o intercambiar</summary><div className="mt-3"><RelocationAssistant key={validCourseId+'-'+semesterId} state={state} rows={state.sessions.filter(s=>s.courseId===validCourseId&&s.semesterId===semesterId)} onCommit={p=>{if(relocationCanApply(p,latestState.current)){store.replaceSessionsIfCurrent(p.base,p.sessions);showToast('Cambio solicitado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/></div></details>
+            <StudentOptimizationPanel key={validCourseId+'-'+semesterId} state={state} semester={semesterId} courseId={validCourseId} onCommit={p=>{if(relocationCanApply(p,latestState.current)){store.replaceSessionsIfCurrent(p.base,p.sessions);showToast('Mejora aplicada. Puedes deshacerla.');}else showToast('El horario ha cambiado; repite la búsqueda.');}}/>
+            <ScheduleAlternativesPanel key={validCourseId+'-'+semesterId} state={state} semester={semesterId} courseId={validCourseId} onCommit={p=>{if(relocationCanApply(p,latestState.current)){store.replaceSessionsIfCurrent(p.base,p.sessions);showToast('Alternativa aplicada. Puedes deshacerla.');}else showToast('El horario ha cambiado; repite la búsqueda.');}}/>
+            <FacultyOptimizationPanel state={state} semester={semesterId} onCommit={r=>{if(facultyCanApply(r,latestState.current)){store.replaceSessionsIfCurrent(r.base,r.sessions);showToast('Conjunto aplicado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; repite la búsqueda.');}}/>
+            </>
           )}
 
           <Suspense
@@ -559,6 +589,8 @@ export default function App() {
               </div>
             }
           >
+            {activeNav === 'professors' && <TeacherImportPanel state={state} onCommit={p=>{if(teacherImportCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Lote docente incorporado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
+            {activeNav === 'professors' && <TeacherPlanningPanel state={state} semester={semesterId} onSemester={setSemesterId} onCommit={p=>{if(teacherAssignmentCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Asignación solicitada. Puedes deshacerla.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
             {(activeNav === 'degrees' ||
               activeNav === 'subjects' ||
               activeNav === 'rooms' ||
@@ -595,6 +627,7 @@ export default function App() {
               />
             )}
 
+            {activeNav === 'occupancy' && <RoomOccupancyView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} onCommit={p=>{if(relocationCanApply(p,latestState.current)){store.replaceSessionsIfCurrent(p.base,p.sessions);showToast('Cambio de aula solicitado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
             {activeNav === 'conflicts' && (
               <ConflictsView
                 state={state}
@@ -618,8 +651,9 @@ export default function App() {
               <DataExchangeView
                 state={state}
                 semesterId={semesterId}
-                onMergeImport={store.mergeCatalogData}
                 onImportJson={store.importFullState}
+                onApplyGenericImport={store.applyGenericImport}
+                onApplyDocumentary={store.applyDocumentary}
                 onResetSeed={store.resetToSeed}
                 onNotify={showToast}
               />
@@ -644,20 +678,24 @@ export default function App() {
             semesterId={semesterId}
             degreeId={validDegreeId}
             courseId={validCourseId}
-            lastReport={lastReport}
+            lastReport={draft?.result.report ?? null}
+            draft={draft}
+            onApplyDraft={applyReviewedDraft}
+            onNavigate={(section) => {setShowAutoGenModal(false);setActiveNav(section);}}
             isRunning={isSolverRunning}
             progress={solverProgress}
             canUndo={store.canUndo}
             onRun={handleRunAutoGenerate}
             onCancel={handleCancelAutoGenerate}
             onClearScope={(sc, sem, deg, crs, keepLocked) => {
+              if(!window.confirm("¿Vaciar las sesiones del ámbito seleccionado? Esta operación se puede deshacer.")) return;
               store.clearSessionsByScope(sc, sem, deg, crs, keepLocked);
-              setLastReport(null);
+              setDraft(null);
               showToast('Sesiones del ámbito seleccionado vaciadas.');
             }}
             onUndo={() => {
               store.undo();
-              setLastReport(null);
+              setDraft(null);
               showToast('Cambio deshecho.');
             }}
             onClose={() => {
@@ -688,6 +726,7 @@ export default function App() {
             onRestoreScenario={(id) => {
               const ok = store.restoreScenario(id);
               if (ok) showToast('Escenario aplicado (puedes deshacer si lo necesitas).');
+              else showToast('Escenario no aplicado: referencias inválidas o escenario inexistente.');
               return ok;
             }}
             onClose={() => setShowScenarioModal(false)}

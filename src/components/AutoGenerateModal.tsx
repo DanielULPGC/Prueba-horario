@@ -1,4 +1,6 @@
 import React, { useState } from 'react';
+import { GenerationDraftPanel } from './GenerationDraftPanel';
+import type { GenerationDraft } from '../engine/generationDraft';
 import {
   AlertTriangle,
   CheckCircle2,
@@ -24,6 +26,9 @@ interface AutoGenerateModalProps {
   degreeId: string;
   courseId: string;
   lastReport: GenerationReport | null;
+  draft: GenerationDraft | null;
+  onApplyDraft: () => void;
+  onNavigate: (section: 'subjects'|'rooms'|'data'|'degrees')=>void;
   isRunning?: boolean;
   progress?: SolverProgress | null;
   canUndo: boolean;
@@ -46,6 +51,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   degreeId,
   courseId,
   lastReport,
+  draft, onApplyDraft, onNavigate,
   isRunning = false,
   progress = null,
   canUndo,
@@ -97,7 +103,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
       <div
-        className="w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
+        className="w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
         role="dialog"
         aria-modal="true"
         aria-label="Generador automático de horarios"
@@ -108,7 +114,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
               Optimizador automático de horarios
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Motor CB-CTT en segundo plano (Web Worker): CSP con ofertas compartidas + búsqueda local
+              Genera, compara y revisa una propuesta antes de modificar el horario.
             </p>
           </div>
           <button
@@ -186,14 +192,20 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
             </div>
           </div>
 
-          <div className="space-y-2.5 pt-2 border-t border-slate-200">
+          <div className="border border-slate-200 rounded-xl p-3 space-y-2">
+            <h3 className="text-xs font-bold text-slate-900">Modo de planificación</h3>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+              <button type="button" disabled={isRunning} aria-pressed={enforceRoomCapacity} onClick={()=>{setEnforceRoomCapacity(true);setEnforceProfessorMaxHours(true);}} className={`p-3 text-left rounded-lg border text-xs ${enforceRoomCapacity?'border-[#005A8C] bg-[#005A8C]/5':'border-slate-200'}`}><strong>Horario con restricciones</strong><span className="block mt-1 text-slate-600">Exige aforo durante la búsqueda. Solo se puede aplicar si supera todos los controles.</span></button>
+              <button type="button" disabled={isRunning} aria-pressed={!enforceRoomCapacity} onClick={()=>{setEnforceRoomCapacity(false);setEnforceProfessorMaxHours(true);}} className={`p-3 text-left rounded-lg border text-xs ${!enforceRoomCapacity?'border-amber-500 bg-amber-50':'border-slate-200'}`}><strong>Explorar distribución</strong><span className="block mt-1 text-slate-600">Busca sin limitar el aforo; muestra después los incumplimientos. Solo borrador.</span></button>
+            </div>
+          </div>
+          <details className="space-y-2.5 pt-2 border-t border-slate-200">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-700">Opciones avanzadas</summary>
             <p className="text-xs font-semibold text-slate-700">
-              Criterios científicos y restricciones
+              Criterios de planificación
             </p>
             <p className="text-[11px] text-slate-500">
-              Restricciones duras garantizadas: cero solapamientos de aulas, cursos y docentes,
-              sincronización atómica de clases compartidas (menciones/Doble Grado), optativas
-              en paralelo y disponibilidad horaria.
+              Se comprueban solapamientos, disponibilidad, clases compartidas y cobertura. Si desactivas el aforo o la carga máxima, la propuesta será solo exploratoria y no se podrá aplicar.
             </p>
 
             {[
@@ -218,11 +230,6 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                 label: 'Minimizar cambios de edificio consecutivos (Aulario Obelisco ↔ Edificio FCEDU)',
               },
               {
-                checked: enforceRoomCapacity,
-                onChange: setEnforceRoomCapacity,
-                label: 'Validar aforo del aula frente a matrícula (50 % en desdobles, 55 % en optativas/menciones)',
-              },
-              {
                 checked: avoidSameDayRepeat,
                 onChange: setAvoidSameDayRepeat,
                 label: 'Evitar dos bloques de la misma asignatura el mismo día (salvo desdobles)',
@@ -245,7 +252,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
               {
                 checked: useMultiStart,
                 onChange: setUseMultiStart,
-                label: 'Multi-arranque automático (ejecuta 3 semillas y selecciona el horario con menor penalización)',
+                label: 'Multi-arranque automático (ejecuta 3 semillas y prioriza restricciones, cobertura y calidad)',
               },
             ].map((rule, idx) => (
               <label
@@ -262,7 +269,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                 <span>{rule.label}</span>
               </label>
             ))}
-          </div>
+          </details>
 
           {isRunning && (
             <div className="p-4 rounded-lg border border-[#005A8C]/30 bg-[#005A8C]/5 space-y-2.5">
@@ -297,17 +304,20 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
             </div>
           )}
 
+          {!isRunning && draft && <GenerationDraftPanel draft={draft} current={state} onApply={onApplyDraft} onNavigate={onNavigate}/> }
+
           {!isRunning && lastReport && (
-            <div
+            <details
               className={`p-4 rounded-lg border space-y-2.5 ${
-                lastReport.issues.length === 0 && lastReport.remainingErrors === 0
+                draft?.base === state && draft.reasons.length === 0
                   ? 'border-emerald-200 bg-emerald-50/60'
                   : 'border-amber-200 bg-amber-50/60'
               }`}
             >
+              <summary className="cursor-pointer text-xs font-semibold text-slate-900">Detalle del cálculo y comprobaciones</summary>
               <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2 text-xs font-semibold text-slate-900">
-                  {lastReport.issues.length === 0 && lastReport.remainingErrors === 0 ? (
+                  {draft?.base === state && draft.reasons.length === 0 ? (
                     <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />
                   ) : (
                     <AlertTriangle className="w-4 h-4 text-amber-700 shrink-0" />
@@ -344,7 +354,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                 )}
                 <span aria-hidden="true">·</span>
                 <span>
-                  Conflictos:{' '}
+                  Errores según configuración de búsqueda:{' '}
                   <strong className="font-mono tabular-nums">{lastReport.remainingErrors}</strong>
                 </span>
               </div>
@@ -393,6 +403,19 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                 </div>
               )}
 
+              {lastReport.independentValidation && (
+                <div className="text-[11px] text-slate-700 border-t pt-2">
+                  Control independiente: {lastReport.independentValidation.violations.length} hallazgos; {lastReport.independentValidation.unassignedProfessorSessions} sesiones sin docente; {lastReport.independentValidation.unknownAttendanceSessions} sin datos de matrícula; {lastReport.independentValidation.estimatedAttendanceSessions} con estimaciones; {lastReport.independentValidation.verifiedAttendanceSessions} con matrícula declarada verificada.
+                  Periodos con requisitos declarados: {lastReport.independentValidation.documentedPeriodGroupsChecked ?? 0}; combinaciones oferta/periodo observadas sin requisito: {lastReport.independentValidation.observedPeriodGroupsWithoutRequirement ?? 0}. La referencia documental debe cotejarse; los datos desconocidos bloquean la aplicación.
+                  {lastReport.independentValidation.violations.slice(0,10).map((v,i)=><div key={i}>{v.code}: {v.detail}</div>)}
+                </div>
+              )}
+              {lastReport.transitionValidation && (
+                <div className="text-[11px] text-slate-700 border-t pt-2">
+                  Control de transición: {lastReport.transitionValidation.checkedSubjects} asignaturas, {lastReport.transitionValidation.preservedSessions} sesiones de conservación; {lastReport.transitionValidation.missingBlocks} bloques ausentes y {lastReport.transitionValidation.excessBlocks} excedentes por tipo de sesión/periodo primario. Cobertura secundaria de referencia: {lastReport.transitionValidation.secondaryGroupsChecked ?? 0} combinaciones; coincidencias oferta/oferta/tipo/semana: {lastReport.transitionValidation.baselineLinksChecked ?? 0}.
+                  {lastReport.transitionValidation.violations.slice(0,10).map((v,i)=><div key={i}>{v.code}: {v.detail}</div>)}
+                </div>
+              )}
               {lastReport.issues.length > 0 && (
                 <div className="pt-2 border-t border-amber-200/80 space-y-1.5">
                   <p className="text-[11px] font-semibold text-amber-900">
@@ -400,7 +423,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                   </p>
                   <ul className="space-y-1 text-[11px] text-amber-900">
                     {lastReport.issues.map((iss) => (
-                      <li key={iss.subjectId}>
+                      <li key={`${iss.subjectId}-${iss.reason}`}>
                         • <strong>{iss.subjectName}</strong> ({iss.courseTitle}): faltan{' '}
                         {iss.missingSessions} bloque(s) — {iss.reason}
                       </li>
@@ -408,7 +431,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                   </ul>
                 </div>
               )}
-            </div>
+            </details>
           )}
         </div>
 
@@ -461,7 +484,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                   className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap"
                 >
                   <Play className="w-3.5 h-3.5" />
-                  Generar horario
+                  Calcular propuesta
                 </button>
               </>
             )}

@@ -59,7 +59,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
 
   const facultyAnalytics = useMemo(() => {
     const semSessions = state.sessions.filter((s) => s.semesterId === analyticsSemester);
-    const maxRoomHours = state.config.activeDays.length * state.config.timeSlots.length * 2;
+    const maxRoomHours = state.config.activeDays.length * state.config.timeSlots.reduce((n,t)=>n+t.endHour-t.startHour,0);
 
     const byRoom = new Map<string, ScheduledSession[]>();
     const byProf = new Map<string, ScheduledSession[]>();
@@ -159,8 +159,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
           <button
             type="button"
             onClick={async () => {
-              await exportAuditReportExcel(state, analyticsSemester);
-              onNotify(`Informe de auditoría Excel (${analyticsSemester}) descargado.`);
+              try { await exportAuditReportExcel(state, analyticsSemester); onNotify(`Informe de auditoría Excel (${analyticsSemester}) descargado.`); } catch(e) { onNotify(`No se pudo exportar: ${e instanceof Error?e.message:String(e)}`); }
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
           >
@@ -170,8 +169,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
           <button
             type="button"
             onClick={() => {
-              exportAuditReportHtml(state, analyticsSemester);
-              onNotify(`Informe técnico imprimible (${analyticsSemester}) descargado.`);
+              try { exportAuditReportHtml(state, analyticsSemester); onNotify(`Informe técnico imprimible (${analyticsSemester}) descargado.`); } catch(e) { onNotify(`No se pudo exportar: ${e instanceof Error?e.message:String(e)}`); }
             }}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] whitespace-nowrap"
           >

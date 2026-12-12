@@ -1,3 +1,6 @@
+import {prepareGenericImport} from '../engine/importAdmission';
+import {PeriodCompletionEditor} from './PeriodCompletionEditor';
+import {DocumentaryEditor} from './DocumentaryEditor';
 import React, { useRef, useState } from 'react';
 import {
   AlertTriangle,
@@ -24,13 +27,9 @@ import {
 interface DataExchangeViewProps {
   state: AppState;
   semesterId: SemesterId;
-  onMergeImport: (
-    patch: Partial<
-      Pick<AppState, 'rooms' | 'professors' | 'subjects' | 'sessions'>
-    >,
-    mode: 'merge' | 'replace'
-  ) => void;
   onImportJson: (state: AppState) => void;
+  onApplyDocumentary:(candidate:AppState,base:AppState)=>void;
+  onApplyGenericImport:(patch:ParsedImportPreview,base:AppState)=>void;
   onResetSeed: () => void;
   onNotify: (msg: string) => void;
 }
@@ -38,16 +37,19 @@ interface DataExchangeViewProps {
 export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   state,
   semesterId,
-  onMergeImport,
   onImportJson,
+  onApplyDocumentary,
+  onApplyGenericImport,
   onResetSeed,
   onNotify,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
   const [preview, setPreview] = useState<ParsedImportPreview | null>(null);
-  const [importMode, setImportMode] = useState<'merge' | 'replace'>('merge');
-  const [targetCourseId, setTargetCourseId] = useState<string>(state.courses[0]?.id ?? '');
+  const [previewBase, setPreviewBase] = useState<AppState|null>(null);
+  const [candidate, setCandidate] = useState<AppState|null>(null);
+  const parseRequest=useRef(0);
+  const [targetCourseId, setTargetCourseId] = useState<string>('');
   const [targetSemesterId, setTargetSemesterId] = useState<SemesterId>(semesterId);
   const [icsType, setIcsType] = useState<'course' | 'professor'>('course');
   const [icsTargetId, setIcsTargetId] = useState<string>(state.courses[0]?.id ?? '');
@@ -57,14 +59,19 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   const handleSpreadsheetChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    const request=++parseRequest.current;
     setParseError(null);
+    setPreview(null);setCandidate(null);setPreviewBase(null);
     try {
       const parsed = await parseSpreadsheetFile(file, state, {
-        fallbackCourseId: targetCourseId,
+        fallbackCourseId: targetCourseId || undefined,
         fallbackSemesterId: targetSemesterId,
       });
-      setPreview(parsed);
+      if(request!==parseRequest.current)return;
+      setPreview(parsed);setPreviewBase(state);
+      setCandidate(prepareGenericImport(state,parsed));
     } catch (err) {
+      if(request!==parseRequest.current)return;
       setParseError(
         err instanceof Error
           ? err.message
@@ -76,18 +83,15 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   };
 
   const handleApplyImport = () => {
-    if (!preview) return;
-    onMergeImport(
-      {
-        rooms: preview.rooms.length > 0 ? preview.rooms : undefined,
-        professors: preview.professors.length > 0 ? preview.professors : undefined,
-        subjects: preview.subjects.length > 0 ? preview.subjects : undefined,
-        sessions: preview.sessions.length > 0 ? preview.sessions : undefined,
-      },
-      importMode
-    );
-    setPreview(null);
-    onNotify('Datos importados correctamente al almacenamiento local.');
+    if(!preview||!candidate||!previewBase)return;
+    if(state!==previewBase){setParseError('La vista previa ha quedado obsoleta. Vuelve a leer el archivo.');setCandidate(null);return;}
+    if(!window.confirm('Se incorporarán únicamente altas nuevas al horario de trabajo. ¿Confirmar?'))return;
+    try{
+      prepareGenericImport(state,preview);
+      onApplyGenericImport(preview,previewBase);
+      setPreview(null);setCandidate(null);setPreviewBase(null);
+      onNotify('Solicitud de incorporación al estado de trabajo. Comprueba el resultado y los avisos de almacenamiento.');
+    }catch(err){setParseError(err instanceof Error?err.message:String(err));setCandidate(null);}
   };
 
   const handleJsonChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -106,8 +110,9 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
         setParseError(result.error ?? 'El archivo JSON no es válido.');
         return;
       }
+      if(!window.confirm("El respaldo sustituirá el estado de trabajo completo. Descarga primero una copia del estado actual. ¿Continuar?"))return;
       onImportJson(result.data);
-      onNotify('Copia de seguridad JSON restaurada correctamente.');
+      onNotify('Respaldo JSON admitido en la sesión de trabajo. Comprueba los avisos de almacenamiento.');
     } catch {
       setParseError('Error al leer el archivo JSON.');
     } finally {
@@ -117,6 +122,8 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
 
   return (
     <div className="space-y-6">
+      <DocumentaryEditor state={state} onApply={onApplyDocumentary}/>
+      <PeriodCompletionEditor state={state} onApply={onApplyDocumentary}/>
       {/* Row 1: Export Excel & CSV */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
@@ -127,8 +134,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
                 Exportar datos en Excel y CSV
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Descarga el libro multi-hoja completo (Horarios, Asignaturas, Aulas y Docentes) o
-                el listado tabular CSV compatible con Excel en español.
+                Descarga vistas de borrador en Excel o CSV, con identificadores y estado de los controles. No son respaldos restaurables. Para restaurar todos los datos utiliza JSON.
               </p>
             </div>
           </div>
@@ -183,8 +189,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                exportScheduleCsv(state, semesterId);
-                onNotify(`CSV del ${semesterId === 'S1' ? '1er Semestre' : '2º Semestre'} descargado.`);
+                try { exportScheduleCsv(state, semesterId); onNotify(`CSV de borrador (${semesterId}) descargado.`); } catch(e) { setParseError(e instanceof Error?e.message:String(e)); }
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
             >
@@ -195,8 +200,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             <button
               type="button"
               onClick={() => {
-                exportScheduleCsv(state);
-                onNotify('CSV completo (ambos semestres) descargado.');
+                try { exportScheduleCsv(state); onNotify('CSV de borrador (ambos semestres) descargado.'); } catch(e) { setParseError(e instanceof Error?e.message:String(e)); }
               }}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
             >
@@ -214,9 +218,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
                 Traspaso inteligente desde Excel (.xlsx) o CSV
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Admite tanto libros tabulares (Aulas, Docentes, Asignaturas, Horarios) como
-                cuadrantes semanales en matriz (LUNES–VIERNES × franjas). Crea automáticamente
-                entidades nuevas si faltan.
+                Admite altas tabulares (Aulas, Docentes, Asignaturas, Horarios). No modifica ni elimina registros existentes. Los cuadrantes matriciales requieren conversión a filas explícitas; no se crean catálogos automáticamente a partir de sesiones.
               </p>
             </div>
           </div>
@@ -224,13 +226,14 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <div>
               <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                Curso destino por defecto (para matrices)
+                Grupo de destino si la fila no lo identifica (opcional)
               </label>
               <select
                 value={targetCourseId}
-                onChange={(e) => setTargetCourseId(e.target.value)}
+                onChange={(e) => {setTargetCourseId(e.target.value);parseRequest.current++;setPreview(null);setCandidate(null);}}
                 className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
               >
+                <option value="">Sin grupo predeterminado</option>
                 {state.courses.map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.fullTitle}
@@ -244,7 +247,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               </label>
               <select
                 value={targetSemesterId}
-                onChange={(e) => setTargetSemesterId(e.target.value as SemesterId)}
+                onChange={(e) => {setTargetSemesterId(e.target.value as SemesterId);parseRequest.current++;setPreview(null);setCandidate(null);}}
                 className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
               >
                 <option value="S1">1er Semestre (S1)</option>
@@ -321,46 +324,37 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               </p>
             </div>
 
-            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
-              <button
-                type="button"
-                onClick={() => setImportMode('merge')}
-                className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
-                  importMode === 'merge' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                }`}
-              >
-                Fusionar con existentes
-              </button>
-              <button
-                type="button"
-                onClick={() => setImportMode('replace')}
-                className={`px-3 py-1 text-xs font-medium rounded-md whitespace-nowrap ${
-                  importMode === 'replace' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-600'
-                }`}
-              >
-                Reemplazar secciones
-              </button>
-            </div>
+            <span className="text-xs font-medium text-slate-600">Solo altas · sin sobrescritura</span>
           </div>
 
+          {state!==previewBase && <p className="text-xs text-red-800" role="alert">Vista previa obsoleta. Vuelve a seleccionar el archivo.</p>}
           {preview.warnings.length > 0 && (
             <div className="p-3.5 rounded-lg border border-amber-200 bg-amber-50/70 space-y-1 text-xs text-amber-900">
               <div className="font-semibold flex items-center gap-1.5">
                 <AlertTriangle className="w-3.5 h-3.5" />
                 Avisos de lectura ({preview.warnings.length})
               </div>
-              <ul className="list-disc pl-5 space-y-0.5">
-                {preview.warnings.slice(0, 6).map((w, i) => (
+              <ul className="list-disc pl-5 space-y-0.5 max-h-40 overflow-auto">
+                {preview.warnings.map((w, i) => (
                   <li key={i}>{w}</li>
                 ))}
               </ul>
             </div>
           )}
 
+          <details className="text-xs border rounded p-2">
+            <summary className="cursor-pointer font-semibold">Detalle de las altas propuestas</summary>
+            <div className="max-h-64 overflow-auto mt-2 space-y-1">
+              {preview.rooms.map(r=><p key={'r'+r.id}>Aula: {r.name} · {r.capacity} plazas · {r.building}</p>)}
+              {preview.professors.map(p=><p key={'p'+p.id}>Docente: {p.name} · {p.department} · {p.maxWeeklyHours} h</p>)}
+              {preview.subjects.map(s=><p key={'o'+s.id}>Oferta: {s.name} · {s.courseId} · {s.semesterId} · {s.sessionsPerWeek} bloques</p>)}
+              {preview.sessions.map(s=><p key={'s'+s.id}>Sesión: {state.subjects.find(x=>x.id===s.subjectId)?.name??preview.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.courseId} · {s.semesterId} · {s.day} · {s.slotId} · {s.roomId} · {s.kind} · {s.periodId??'sin periodo'}</p>)}
+            </div>
+          </details>
           <div className="flex items-center justify-end gap-2">
             <button
               type="button"
-              onClick={() => setPreview(null)}
+              onClick={() => {setPreview(null);setCandidate(null);setPreviewBase(null);parseRequest.current++;}}
               className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
             >
               Cancelar
@@ -369,10 +363,10 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               type="button"
               onClick={handleApplyImport}
               disabled={
-                preview.rooms.length === 0 &&
+                !candidate || state!==previewBase || (preview.rooms.length === 0 &&
                 preview.professors.length === 0 &&
                 preview.subjects.length === 0 &&
-                preview.sessions.length === 0
+                preview.sessions.length === 0)
               }
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50"
             >
@@ -454,13 +448,12 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             disabled={!icsTargetId}
             onClick={() => {
               if (!icsTargetId) return;
-              exportIcsCalendar(state, semesterId, { type: icsType, id: icsTargetId });
-              onNotify(`Calendario .ics (${semesterId}) descargado.`);
+              try { exportIcsCalendar(state, semesterId, { type: icsType, id: icsTargetId }); onNotify(`Calendario de borrador .ics (${semesterId}) descargado.`); } catch(e) { setParseError(e instanceof Error?e.message:String(e)); }
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50 transition-colors whitespace-nowrap"
           >
             <Download className="w-3.5 h-3.5" />
-            Descargar .ics ({semesterId})
+            Descargar borrador .ics ({semesterId})
           </button>
         </div>
       </section>
@@ -472,9 +465,8 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             Almacenamiento local y copia de seguridad completa (JSON)
           </h2>
           <p className="text-xs text-slate-500 mt-0.5">
-            Todos los cambios se guardan automáticamente en este navegador sin necesidad de cuenta.
-            Usa la copia JSON para trasladar el proyecto completo a otro equipo o restaurar los
-            horarios oficiales 2026-2027 (Educación Social, Educación Primaria y Educación Infantil).
+            Los cambios se intentan guardar en este navegador; comprueba los avisos de persistencia y conserva copias externas.
+            El respaldo JSON conserva también los recuentos conjuntos y los requisitos de periodos declarados, cuando existan. Estos registros requieren fuente documental; no se trasladan mediante Excel o CSV. La restauración no acredita la validez institucional del horario.
           </p>
         </div>
 

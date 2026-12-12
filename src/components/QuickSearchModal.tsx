@@ -83,7 +83,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           id: `c-${c.id}`,
           category: 'Cursos y grupos',
           title: c.fullTitle,
-          subtitle: `${deg?.shortName ?? ''} · ${c.enrolledStudents ?? 50} est.`,
+          subtitle: `${deg?.shortName ?? ''} · ${c.enrolledStudents !== undefined && c.enrolledStudents > 0 ? `${c.enrolledStudents} est.` : 'Matrícula sin datos'}`,
           selection: { type: 'course', degreeId: c.degreeId, courseId: c.id },
         });
       }

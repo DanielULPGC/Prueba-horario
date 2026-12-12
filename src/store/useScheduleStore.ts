@@ -1,4 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import {applyGenericImportIfCurrent} from '../engine/importAdmission';
+import type {ParsedImportPreview} from '../utils/excelCsv';
+import {createScenario, decodeScenarios, scenarioCandidate, guardedWrite} from '../engine/scenarios';
+import { validateState } from '../engine/stateValidation';
+import { useCallback, useEffect, useState, useRef } from 'react';
 import {
   createSeedState,
   isLegacyInventedProfessorId,
@@ -24,9 +28,7 @@ const SCENARIOS_STORAGE_KEY = 'educ_horarios_ulpgc_scenarios_v1';
 const MAX_HISTORY = 25;
 const MAX_SCENARIOS = 6;
 
-function loadInitialState(): AppState {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
+function loadInitialState(raw:string|null): AppState {
     if (!raw) return createSeedState();
     const parsed = JSON.parse(raw) as AppState;
     if (
@@ -35,7 +37,7 @@ function loadInitialState(): AppState {
       !Array.isArray(parsed.degrees) ||
       !Array.isArray(parsed.sessions)
     ) {
-      return createSeedState();
+      throw new Error("Respaldo local inválido");
     }
     const seed = createSeedState();
 
@@ -90,7 +92,7 @@ function loadInitialState(): AppState {
           enrolledStudents:
             typeof c.enrolledStudents === 'number'
               ? c.enrolledStudents
-              : seed.courses.find((sc) => sc.id === c.id)?.enrolledStudents ?? 50,
+              : undefined,
           semesters: {
             S1: { ...c.semesters.S1, slotIds: c.semesters.S1.slotIds ?? ['8-10', '10-12', '12-14'] },
             S2: { ...c.semesters.S2, slotIds: c.semesters.S2.slotIds ?? ['8-10', '10-12', '12-14'] },
@@ -153,11 +155,7 @@ function loadInitialState(): AppState {
       };
     }
 
-    const hydratedCourses = (parsed.courses ?? seed.courses).map((c) => {
-      if (typeof c.enrolledStudents === 'number') return c;
-      const seedMatch = seed.courses.find((sc) => sc.id === c.id);
-      return { ...c, enrolledStudents: seedMatch?.enrolledStudents ?? 50 };
-    });
+    const hydratedCourses = parsed.courses ?? seed.courses;
     const hydratedSubjects = (parsed.subjects ?? seed.subjects).map((s) => {
       if (s.code) return s;
       const code = seedCodeBySubjectId.get(s.id) ?? resolveUlpgcSubjectCode(s.degreeId, s.name);
@@ -176,35 +174,51 @@ function loadInitialState(): AppState {
       subjects: hydratedSubjects,
       version: STORAGE_SCHEMA_VERSION,
     };
-  } catch {
-    return createSeedState();
-  }
 }
 
-function loadScenarios(): ScenarioSnapshot[] {
+function readProtectedState(): {state: AppState; blocked: boolean; warning: string|null; original: string|null; storageRaw:string|null} {
+  let original: string|null=null;
   try {
-    const raw = localStorage.getItem(SCENARIOS_STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed)) return [];
-    return parsed.slice(0, MAX_SCENARIOS);
-  } catch {
-    return [];
-  }
+    original=localStorage.getItem(STORAGE_KEY);
+    const oldVersion=original ? JSON.parse(original).version??1 : STORAGE_SCHEMA_VERSION;
+    if(original && oldVersion>=STORAGE_SCHEMA_VERSION){const rawCheck=validateState(JSON.parse(original));if(!rawCheck.valid)throw new Error(rawCheck.error);}
+    const state=loadInitialState(original);
+    const check=validateState(state);
+    if(!check.valid) throw new Error(check.error);
+    if(oldVersion<STORAGE_SCHEMA_VERSION) return {state,blocked:false,warning:'Migración pendiente de respaldo previo; conserva el JSON original.',original,storageRaw:original};
+    return {state,blocked:false,warning:null,original:null,storageRaw:original};
+  } catch(e) {return {state:createSeedState(),blocked:true,warning:`Recuperación protegida: ${e instanceof Error?e.message:String(e)}. Se muestran datos iniciales de trabajo; el respaldo local original NO se sobrescribirá.`,original,storageRaw:original};}
 }
 
 export function useScheduleStore() {
-  const [state, setState] = useState<AppState>(() => loadInitialState());
-  const [past, setPast] = useState<AppState[]>([]);
-  const [future, setFuture] = useState<AppState[]>([]);
-  const [scenarios, setScenarios] = useState<ScenarioSnapshot[]>(() => loadScenarios());
-  const [storageWarning, setStorageWarning] = useState<string | null>(null);
+  const [initial] = useState(readProtectedState);
+  const [{state,past,future},setHistory] = useState<{state:AppState;past:AppState[];future:AppState[]}>(()=>({state:initial.state,past:[],future:[]}));
+  const [scenarioLoad] = useState(()=>{let raw:string|null=null;try{raw=localStorage.getItem(SCENARIOS_STORAGE_KEY);return {items:decodeScenarios(raw),raw,blocked:false};}catch{return {items:[] as ScenarioSnapshot[],raw,blocked:true};}});
+  const [scenarios, setScenarios] = useState<ScenarioSnapshot[]>(scenarioLoad.items);
+  const scenarioRef=useRef(scenarioLoad.items);
+  const scenarioRaw=useRef(scenarioLoad.raw);
+  const stateRaw=useRef(initial.storageRaw);
+  const [scenarioWarning,setScenarioWarning]=useState<string|null>(scenarioLoad.blocked?'Escenarios locales no legibles: no se sobrescribirán.':null);
+  const [storageWarning, setStorageWarning] = useState<string | null>(initial.warning);
   const [storageUsageKb, setStorageUsageKb] = useState<number>(0);
 
   useEffect(() => {
     try {
+      if(initial.blocked) {setStorageWarning(initial.warning);return;}
+      if(scenarioLoad.blocked) setStorageWarning("Escenarios locales no legibles: no se sobrescribirán.");
+      if(initial.original!==null) {
+        const backupKey=STORAGE_KEY+'_pre_migration';
+        const existing=localStorage.getItem(backupKey);
+        if(existing!==initial.original) {
+          if(existing!==null) throw new Error('Ya existe un respaldo de migración distinto; no se sobrescribe.');
+          localStorage.setItem(backupKey,initial.original);
+          if(localStorage.getItem(backupKey)!==initial.original) throw new Error('No se pudo verificar respaldo previo');
+        }
+      }
+      const check=validateState(state);
+      if(!check.valid){setStorageWarning(`Cambios no persistidos: ${check.error}. El respaldo previo se conserva.`);return;}
       const serialized = JSON.stringify(state);
-      localStorage.setItem(STORAGE_KEY, serialized);
+      stateRaw.current=guardedWrite(localStorage,STORAGE_KEY,stateRaw.current,serialized);
       const scenariosSerialized = localStorage.getItem(SCENARIOS_STORAGE_KEY) ?? '';
       const totalKb = Math.round((serialized.length + scenariosSerialized.length) / 1024);
       setStorageUsageKb(totalKb);
@@ -212,116 +226,47 @@ export function useScheduleStore() {
         setStorageWarning(
           `El almacenamiento local está cerca del límite (${totalKb} KB). Conviene descargar una copia de seguridad JSON o eliminar escenarios antiguos.`
         );
+      } else if(scenarioLoad.blocked) {
+        setStorageWarning("Escenarios locales no legibles: no se sobrescribirán.");
       } else {
         setStorageWarning(null);
       }
-    } catch {
-      setStorageWarning(
-        'No se pudieron guardar los últimos cambios en el navegador por límite de espacio (QuotaExceeded). Exporta una copia JSON y elimina escenarios guardados.'
-      );
+    } catch(e) {
+      setStorageWarning(`Cambios no guardados: ${e instanceof Error?e.message:String(e)}. Exporta una copia JSON.`);
     }
-  }, [state]);
+  }, [state,initial,scenarioLoad]);
 
-  useEffect(() => {
-    try {
-      localStorage.setItem(SCENARIOS_STORAGE_KEY, JSON.stringify(scenarios));
-    } catch {
-      setStorageWarning(
-        'Sin espacio suficiente para guardar el escenario en el navegador. Elimina algún escenario previo o exporta una copia JSON.'
-      );
-    }
-  }, [scenarios]);
+  const persistScenarios=useCallback((items:ScenarioSnapshot[])=>{
+    try{
+      if(initial.blocked||scenarioLoad.blocked)throw new Error('Recuperación protegida: no se guardan escenarios.');
+      const serialized=JSON.stringify(items);decodeScenarios(serialized);
+      scenarioRaw.current=guardedWrite(localStorage,SCENARIOS_STORAGE_KEY,scenarioRaw.current,serialized);
+      scenarioRef.current=items;setScenarios(items);setScenarioWarning(null);
+      setStorageUsageKb(Math.round(((stateRaw.current?.length??0)+serialized.length)/1024));return true;
+    }catch(e){setScenarioWarning(`Escenarios no modificados: ${e instanceof Error?e.message:String(e)}`);return false;}
+  },[initial,scenarioLoad]);
 
   const commit = useCallback((updater: (prev: AppState) => AppState) => {
-    setState((prev) => {
-      const next = updater(prev);
-      if (next === prev) return prev;
-      setPast((p) => [...p.slice(-(MAX_HISTORY - 1)), prev]);
-      setFuture([]);
-      return next;
-    });
+    setHistory(h=>{const next=updater(h.state);return next===h.state?h:{state:next,past:[...h.past.slice(-(MAX_HISTORY-1)),h.state],future:[]};});
   }, []);
+  const undo=useCallback(()=>setHistory(h=>h.past.length?{state:h.past[h.past.length-1],past:h.past.slice(0,-1),future:[h.state,...h.future.slice(0,MAX_HISTORY-1)]}:h),[]);
+  const redo=useCallback(()=>setHistory(h=>h.future.length?{state:h.future[0],past:[...h.past.slice(-(MAX_HISTORY-1)),h.state],future:h.future.slice(1)}:h),[]);
 
-  const undo = useCallback(() => {
-    setPast((prevPast) => {
-      if (prevPast.length === 0) return prevPast;
-      const previousState = prevPast[prevPast.length - 1];
-      setState((current) => {
-        setFuture((f) => [current, ...f.slice(0, MAX_HISTORY - 1)]);
-        return previousState;
-      });
-      return prevPast.slice(0, -1);
-    });
-  }, []);
-
-  const redo = useCallback(() => {
-    setFuture((prevFuture) => {
-      if (prevFuture.length === 0) return prevFuture;
-      const nextState = prevFuture[0];
-      setState((current) => {
-        setPast((p) => [...p.slice(-(MAX_HISTORY - 1)), current]);
-        return nextState;
-      });
-      return prevFuture.slice(1);
-    });
-  }, []);
-
-  // Scenario Snapshots (Escenario A vs Escenario B) — compact per-semester storage (~50% smaller localStorage footprint)
-  const saveScenario = useCallback(
-    (name: string, semesterId: SemesterId, notes?: string) => {
-      const trimmed =
-        name.trim() ||
-        `Escenario ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}`;
-      const semesterSessions = state.sessions.filter((s) => s.semesterId === semesterId);
-      const snapshot: ScenarioSnapshot = {
-        id: `scen-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-        name: trimmed,
-        createdAt: new Date().toISOString(),
-        semesterId,
-        sessions: JSON.parse(JSON.stringify(semesterSessions)),
-        notes: notes?.trim() || undefined,
-      };
-      setScenarios((prev) => [snapshot, ...prev].slice(0, MAX_SCENARIOS));
-      return snapshot;
-    },
-    [state.sessions]
-  );
-
-  const deleteScenario = useCallback((scenarioId: string) => {
-    setScenarios((prev) => prev.filter((s) => s.id !== scenarioId));
-  }, []);
-
-  const renameScenario = useCallback((scenarioId: string, name: string) => {
-    const trimmed = name.trim();
-    if (!trimmed) return;
-    setScenarios((prev) =>
-      prev.map((s) => (s.id === scenarioId ? { ...s, name: trimmed } : s))
-    );
-  }, []);
-
-  const restoreScenario = useCallback(
-    (scenarioId: string) => {
-      const target = scenarios.find((s) => s.id === scenarioId);
-      if (!target) return false;
-      commit((prev) => {
-        const targetSemSessions = target.sessions.filter(
-          (s) => s.semesterId === target.semesterId
-        );
-        const preservedOtherSem = prev.sessions.filter(
-          (s) => s.semesterId !== target.semesterId
-        );
-        return {
-          ...prev,
-          sessions: [
-            ...preservedOtherSem,
-            ...JSON.parse(JSON.stringify(targetSemSessions)),
-          ],
-        };
-      });
-      return true;
-    },
-    [scenarios, commit]
-  );
+  // Full immutable scenario snapshots; never silently evict older ones.
+  const saveScenario=useCallback((name:string,semesterId:SemesterId,notes?:string)=>{
+    if(scenarioRef.current.length>=MAX_SCENARIOS){setScenarioWarning('Límite de seis escenarios: exporta o elimina uno explícitamente.');return null;}
+    try{
+      const snapshot=createScenario(state,`scen-${crypto.randomUUID()}`,name.trim()||'Escenario',semesterId,new Date().toISOString(),notes?.trim()||undefined);
+      return persistScenarios([snapshot,...scenarioRef.current])?snapshot:null;
+    }catch(e){setScenarioWarning(`Escenario no guardado: ${e instanceof Error?e.message:String(e)}`);return null;}
+  },[state,persistScenarios]);
+  const deleteScenario=useCallback((id:string)=>persistScenarios(scenarioRef.current.filter(s=>s.id!==id)),[persistScenarios]);
+  const renameScenario=useCallback((id:string,name:string)=>name.trim()?persistScenarios(scenarioRef.current.map(s=>s.id===id?{...s,name:name.trim()}:s)):false,[persistScenarios]);
+  const restoreScenario=useCallback((id:string)=>{
+    if(initial.blocked||scenarioLoad.blocked)return false;
+    const target=scenarioRef.current.find(s=>s.id===id);if(!target)return false;
+    try{const candidate=scenarioCandidate(target);commit(()=>candidate);return true;}catch{return false;}
+  },[commit,initial,scenarioLoad]);
 
   const updateConfig = useCallback(
     (patch: Partial<FacultyConfig>) => {
@@ -368,9 +313,8 @@ export function useScheduleStore() {
           },
         }));
 
-        const nextSessions = prev.sessions.filter(
-          (ses) => validDaySet.has(ses.day) && validSlotSet.has(ses.slotId)
-        );
+        if (prev.sessions.some(ses=>!validDaySet.has(ses.day)||!validSlotSet.has(ses.slotId))) return prev;
+        const nextSessions = prev.sessions;
 
         return {
           ...prev,
@@ -887,6 +831,11 @@ export function useScheduleStore() {
     [commit]
   );
 
+  // Compare within the state updater, not only in the modal's event handler.
+  const replaceSessionsIfCurrent = useCallback((expected: AppState, nextSessions: ScheduledSession[]) => {
+    commit(prev => prev === expected ? {...prev, sessions: nextSessions} : prev);
+  }, [commit]);
+
   const clearSessionsByScope = useCallback(
     (
       scope: 'course' | 'degree' | 'faculty',
@@ -913,51 +862,8 @@ export function useScheduleStore() {
 
   const importFullState = useCallback(
     (nextState: AppState) => {
+      if(!validateState(nextState).valid) return;
       commit(() => ({ ...nextState, version: STORAGE_SCHEMA_VERSION }));
-    },
-    [commit]
-  );
-
-  const mergeCatalogData = useCallback(
-    (
-      patch: Partial<
-        Pick<AppState, 'degrees' | 'courses' | 'rooms' | 'professors' | 'subjects' | 'sessions'>
-      >,
-      mode: 'merge' | 'replace'
-    ) => {
-      commit((prev) => {
-        if (mode === 'replace') {
-          return {
-            ...prev,
-            degrees: patch.degrees && patch.degrees.length > 0 ? patch.degrees : prev.degrees,
-            courses: patch.courses && patch.courses.length > 0 ? patch.courses : prev.courses,
-            rooms: patch.rooms && patch.rooms.length > 0 ? patch.rooms : prev.rooms,
-            professors:
-              patch.professors && patch.professors.length > 0 ? patch.professors : prev.professors,
-            subjects: patch.subjects && patch.subjects.length > 0 ? patch.subjects : prev.subjects,
-            sessions: patch.sessions !== undefined ? patch.sessions : prev.sessions,
-          };
-        }
-
-        const mergeById = <T extends { id: string }>(base: T[], incoming?: T[]): T[] => {
-          if (!incoming || incoming.length === 0) return base;
-          const map = new Map(base.map((item) => [item.id, item]));
-          for (const item of incoming) {
-            map.set(item.id, item);
-          }
-          return Array.from(map.values());
-        };
-
-        return {
-          ...prev,
-          degrees: mergeById(prev.degrees, patch.degrees),
-          courses: mergeById(prev.courses, patch.courses),
-          rooms: mergeById(prev.rooms, patch.rooms),
-          professors: mergeById(prev.professors, patch.professors),
-          subjects: mergeById(prev.subjects, patch.subjects),
-          sessions: mergeById(prev.sessions, patch.sessions),
-        };
-      });
     },
     [commit]
   );
@@ -971,7 +877,8 @@ export function useScheduleStore() {
     canUndo: past.length > 0,
     canRedo: future.length > 0,
     scenarios,
-    storageWarning,
+    storageWarning: [storageWarning,scenarioWarning].filter(Boolean).join(" · ") || null,
+    recoveryRaw: initial.original,
     storageUsageKb,
     undo,
     redo,
@@ -995,9 +902,11 @@ export function useScheduleStore() {
     toggleSessionLock,
     moveOrSwapSession,
     replaceSessionsWithUndo,
+    replaceSessionsIfCurrent,
     clearSessionsByScope,
     importFullState,
-    mergeCatalogData,
+    applyGenericImport: (patch:ParsedImportPreview,base:AppState)=>commit(prev=>applyGenericImportIfCurrent(prev,base,patch)),
+    applyDocumentary: (candidate:AppState,base:AppState)=>commit(prev=>prev===base&&validateState(candidate).valid?candidate:prev),
     resetToSeed,
   };
 }

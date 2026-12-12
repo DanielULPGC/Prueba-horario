@@ -123,6 +123,38 @@ export interface Professor {
   availability: Record<string, AvailabilityStatus>;
 }
 
+/** Source is a human-provided reference, not independently authenticated by the application. */
+export type AttendanceRecord =
+  | {status:'verified'|'estimated'; count:number; source:string}
+  | {status:'unknown'; count?:never; source:string};
+
+/** Documented union for the exact set of offers in one physical block.
+ * Applies to every block of this kind during these weeks; no personal identifiers. */
+export interface SharedAttendanceRecord {
+  id: string;
+  academicYear:string;
+  semesterId: SemesterId;
+  sharedOfferKey: string;
+  kind: SessionKind;
+  startWeek: number;
+  endWeek: number;
+  members: {subjectId:string; courseId:string; count:number; attendanceSource:string}[];
+  uniqueCount: number;
+  source: string;
+}
+
+/** Expected block counts explicitly declared for a named course period. */
+export interface PeriodBlockRequirement {
+  academicYear:string;
+  courseId:string;
+  semesterId:SemesterId;
+  periodId:string;
+  startWeek:number;
+  endWeek:number;
+  counts:Record<SessionKind,number>;
+  source:string;
+}
+
 export interface Subject {
   id: string;
   code?: string; // Código oficial ULPGC de la asignatura (ej. 46300, 40243, 43801)
@@ -131,6 +163,8 @@ export interface Subject {
   semesterId: SemesterId;
   name: string;
   color: SubjectColorKey;
+  periodBlockRequirements?: PeriodBlockRequirement[];
+  attendanceByKind?: Partial<Record<SessionKind, AttendanceRecord>>; // Attendance per physical block; maximum subgroup size for desdoble
   sessionsPerWeek: number; // Standard 2 sessions of 2h = 4h/week
   requiredRoomType: RoomType;
   preferredRoomId?: string; // Specific workshop/special room when required
@@ -167,6 +201,9 @@ export interface ScheduledSession {
 export type ConflictSeverity = 'error' | 'warning';
 
 export type ConflictType =
+  | 'invalid_session'
+  | 'shared_room_mismatch'
+  | 'excess_sessions'
   | 'room_overlap'
   | 'professor_overlap'
   | 'group_overlap'
@@ -246,6 +283,49 @@ export interface GenerationIssue {
   reason: string;
 }
 
+export interface TaskDomainDiagnostic {
+  taskId: string;
+  kind?: SessionKind;
+  subjectIds: string[];
+  requestedBlocks: number;
+  code: 'NO_COMMON_TIME' | 'NO_COMMON_ROOM' | 'NO_CAPACITY' | 'FIXED_MIRROR_INCOMPATIBLE' | 'DOMAIN_NONEMPTY';
+  requiredCapacityEstimate: number; // Known component only when attendanceUnknown is true
+  attendanceUnknown?: boolean;
+  attendanceEstimated?: boolean;
+  maximumCompatibleCapacity: number | null;
+  compatibleRoomCount: number;
+  compatibleRoomIds?: string[]; // Static room domain before capacity filtering
+  admissibleRoomCount: number;
+}
+
+export interface IndependentCheck {
+  code: string;
+  sessionIds: string[];
+  detail: string;
+}
+
+export interface IndependentValidationReport {
+  violations: IndependentCheck[];
+  unassignedProfessorSessions: number;
+  unknownAttendanceSessions: number;
+  estimatedAttendanceSessions: number;
+  verifiedAttendanceSessions: number;
+  checkedSessions: number;
+  documentedPeriodGroupsChecked?:number;
+  observedPeriodGroupsWithoutRequirement?:number;
+  appliedSharedAttendanceIds?:string[];
+}
+
+export interface GenerationTransitionReport {
+  violations: IndependentCheck[];
+  missingBlocks: number;
+  excessBlocks: number;
+  checkedSubjects: number;
+  preservedSessions: number;
+  secondaryGroupsChecked?: number;
+  baselineLinksChecked?: number;
+}
+
 export interface GenerationReport {
   timestamp: string;
   scopeLabel: string;
@@ -260,9 +340,14 @@ export interface GenerationReport {
   repairMoves?: number;
   bestRunIndex?: number;
   metricsAfter?: ScheduleQualityMetrics;
+  taskDomains?: TaskDomainDiagnostic[];
+  independentValidation?: IndependentValidationReport;
+  transitionValidation?: GenerationTransitionReport;
 }
 
 export interface ScenarioSnapshot {
+  formatVersion?: 2;
+  fullState?: AppState;
   id: string;
   name: string;
   createdAt: string;
@@ -273,6 +358,7 @@ export interface ScenarioSnapshot {
 
 export interface AppState {
   version: number;
+  sharedAttendance?: SharedAttendanceRecord[];
   config: FacultyConfig;
   degrees: Degree[];
   courses: CourseGroup[];

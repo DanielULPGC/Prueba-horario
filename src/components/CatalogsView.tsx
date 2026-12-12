@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import {
   AppState,
+  AttendanceRecord,
   AvailabilityStatus,
   CourseGroup,
   DAY_LABELS,
@@ -140,19 +141,11 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
   const cycleAvailability = (prof: Professor, day: DayId, slotId: string) => {
     const key = `${day}__${slotId}`;
-    const current: AvailabilityStatus = prof.availability[key] ?? 'disponible';
-    const next: AvailabilityStatus =
-      current === 'disponible'
-        ? 'preferente'
-        : current === 'preferente'
-        ? 'no_disponible'
-        : 'disponible';
+    const current = (prof.availability[key] ?? 'no_declarada') as AvailabilityStatus | 'no_declarada';
+    const next = current === 'no_declarada' ? 'disponible' : current === 'disponible' ? 'preferente' : current === 'preferente' ? 'no_disponible' : 'no_declarada';
     const nextAvail = { ...prof.availability };
-    if (next === 'disponible') {
-      delete nextAvail[key];
-    } else {
-      nextAvail[key] = next;
-    }
+    if (next === 'no_declarada') delete nextAvail[key];
+    else nextAvail[key] = next;
     onUpsertProfessor({ ...prof, availability: nextAvail });
   };
 
@@ -161,6 +154,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
     const toggleGlobalDay = (day: DayId) => {
       const exists = state.config.activeDays.includes(day);
       if (exists && state.config.activeDays.length <= 1) return;
+      if(exists && state.sessions.some(s=>s.day===day)){window.alert("No se puede eliminar un día con sesiones asignadas. Reubícalas primero.");return;}
       const nextDays = exists
         ? state.config.activeDays.filter((d) => d !== day)
         : ALL_DAYS.filter((d) => d === day || state.config.activeDays.includes(d));
@@ -170,7 +164,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
     const addTimeSlot = () => {
       const sh = Number(newSlotStart);
       const eh = Number(newSlotEnd);
-      if (Number.isNaN(sh) || Number.isNaN(eh) || eh <= sh) return;
+      if (!Number.isFinite(sh) || !Number.isFinite(eh) || eh <= sh || sh<0 || eh>24 || Math.abs(sh*60-Math.round(sh*60))>1e-8 || Math.abs(eh*60-Math.round(eh*60))>1e-8) return;
       const id = `${sh}-${eh}`;
       if (state.config.timeSlots.some((t) => t.id === id)) return;
       const nextSlots = [
@@ -188,6 +182,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
     const removeTimeSlot = (slotId: string) => {
       if (state.config.timeSlots.length <= 1) return;
+      if(state.sessions.some(s=>s.slotId===slotId)){window.alert("No se puede eliminar una franja con sesiones asignadas. Reubícalas primero.");return;}
       onUpdateConfig({
         timeSlots: state.config.timeSlots.filter((s) => s.id !== slotId),
       });
@@ -559,7 +554,6 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           yearNumber: nextYear,
                           label: lbl,
                           fullTitle: `${lbl} DE ${deg.shortName.toUpperCase()}`,
-                          enrolledStudents: 50,
                           semesters: {
                             S1: {
                               enabled: true,
@@ -848,13 +842,13 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     </label>
                     <input
                       type="number"
-                      min={5}
-                      max={250}
-                      value={editingCourse.enrolledStudents ?? 50}
+                      min={0}
+                      step={1}
+                      value={editingCourse.enrolledStudents ?? ''}
                       onChange={(e) =>
                         setEditingCourse({
                           ...editingCourse,
-                          enrolledStudents: Number(e.target.value) || 50,
+                          enrolledStudents: e.target.value === '' ? undefined : Math.max(0, Math.trunc(Number(e.target.value))),
                         })
                       }
                       className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
@@ -1487,6 +1481,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
         {editingSubject && (
           <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
             <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
+              
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900">Ficha de asignatura</h3>
                 <button
@@ -1543,6 +1538,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           ...editingSubject,
                           courseId: e.target.value,
                           degreeId: crs?.degreeId ?? editingSubject.degreeId,
+                          attendanceByKind: e.target.value===editingSubject.courseId?editingSubject.attendanceByKind:undefined,
                         });
                       }}
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
@@ -1564,6 +1560,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                         setEditingSubject({
                           ...editingSubject,
                           semesterId: e.target.value as SemesterId,
+                          attendanceByKind: e.target.value===editingSubject.semesterId?editingSubject.attendanceByKind:undefined,
                         })
                       }
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
@@ -1773,6 +1770,29 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     </div>
                   )}
                 </div>
+              <fieldset className="p-3 border rounded-lg space-y-3 text-xs">
+                <legend className="font-semibold">Matrícula específica por bloque</legend>
+                <p>La matrícula verificada requiere una referencia documental. Para desdoblamientos, indique el tamaño máximo del subgrupo, no el total de la asignatura. Sin registro se usa la estimación de grupo. Al cambiar de curso o semestre se retiran los registros específicos del borrador; deben volver a documentarse.</p>
+                {(['normal','gran_grupo','desdoblado'] as const).map(kind=>{
+                  const record=editingSubject.attendanceByKind?.[kind];
+                  const update=(next: AttendanceRecord | undefined)=>{
+                    const records={...editingSubject.attendanceByKind};
+                    if(next) records[kind]=next; else delete records[kind];
+                    setEditingSubject({...editingSubject,attendanceByKind:records});
+                  };
+                  return <div key={kind} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                    <label className="sm:col-span-3 font-medium">{kind==='normal'?'Ordinaria':kind==='gran_grupo'?'Gran grupo':'Desdoblamiento'}</label>
+                    <select aria-label={`Estado de matrícula ${kind}`} className="border rounded p-2" value={record?.status??''} onChange={e=>{
+                      const status=e.target.value;
+                      if(!status)update(undefined);
+                      else if(status==='unknown')update({status,source:record?.source??''});
+                      else if(status==='verified'||status==='estimated')update({status,count:record?.count??NaN,source:record?.source??''});
+                    }}><option value="">Estimación heredada</option><option value="unknown">Desconocida</option><option value="estimated">Estimada específica</option><option value="verified">Verificada (declarada)</option></select>
+                    {record && record.status!=='unknown' && <input aria-label={`Número de estudiantes ${kind}`} type="number" min={0} step={1} className="border rounded p-2" value={Number.isFinite(record.count)?record.count:''} onChange={e=>update({...record,count:e.target.value===''?NaN:Number(e.target.value)})}/>}
+                    {record && <input aria-label={`Fuente ${kind}`} className="border rounded p-2" placeholder="Referencia de procedencia" value={record.source} onChange={e=>update({...record,source:e.target.value})}/>}
+                  </div>;
+                })}
+              </fieldset>
               </div>
               <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
                 <button
@@ -1786,6 +1806,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   type="button"
                   onClick={() => {
                     if (!editingSubject.name.trim()) return;
+                    if(Object.values(editingSubject.attendanceByKind??{}).some(r=>!r.source.trim()||(r.status!=='unknown'&&(!Number.isSafeInteger(r.count)||r.count<0)))) {window.alert('Revise el número de estudiantes y la referencia de procedencia de la matrícula.');return;}
                     onUpsertSubject({
                       ...editingSubject,
                       name: editingSubject.name.trim(),
@@ -2148,7 +2169,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Matriz de disponibilidad y preferencias horarias
                 </h3>
                 <span className="text-[11px] text-slate-500">
-                  Haz clic en cada franja para alternar: Disponible → Preferente → No disponible
+                  Haz clic en cada franja para alternar: No declarada → Disponible → Preferente → No disponible
                 </span>
               </div>
 
@@ -2176,12 +2197,13 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           {slot.label}
                         </td>
                         {state.config.activeDays.map((day) => {
-                          const status: AvailabilityStatus =
-                            activeProf.availability[`${day}__${slot.id}`] ?? 'disponible';
+                          const status: AvailabilityStatus | 'no_declarada' =
+                            activeProf.availability[`${day}__${slot.id}`] ?? 'no_declarada';
                           const styleMap: Record<
-                            AvailabilityStatus,
+                            AvailabilityStatus | 'no_declarada',
                             { cls: string; label: string }
                           > = {
+                            no_declarada: { cls: 'bg-slate-100 text-slate-600 hover:bg-slate-200', label: 'No declarada' },
                             disponible: {
                               cls: 'bg-white text-slate-600 hover:bg-slate-50',
                               label: 'Disponible',

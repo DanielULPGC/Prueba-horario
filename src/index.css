@@ -88,3 +88,8 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* R16: visible keyboard focus outside print. */
+@media screen {
+  :where(button, a, input, select, textarea, summary):focus-visible { outline: 3px solid #a55c05; outline-offset: 2px; }
+}
