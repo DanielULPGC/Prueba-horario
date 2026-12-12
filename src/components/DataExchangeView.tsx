@@ -1,3 +1,4 @@
+import { detectConflicts } from '../engine/conflictDetector';
 import {prepareGenericImport} from '../engine/importAdmission';
 import {PeriodCompletionEditor} from './PeriodCompletionEditor';
 import {DocumentaryEditor} from './DocumentaryEditor';
@@ -21,6 +22,7 @@ import {
   exportScheduleCsv,
   ParsedImportPreview,
   parseSpreadsheetFile,
+  downloadGrid,
   validateImportedJsonState,
 } from '../utils/excelCsv';
 
@@ -82,10 +84,20 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
     }
   };
 
+  const isGrid = preview?.removedSessionIds !== undefined;
+  const removedIds = new Set(preview?.removedSessionIds ?? []);
+  const newConflicts = (() => {
+    if (!isGrid || !candidate || !previewBase) return [];
+    const key = (c: { type: string; sessionIds: string[]; detail: string }) => JSON.stringify([c.type, [...c.sessionIds].sort(), c.detail]);
+    const known = new Set(detectConflicts(previewBase).filter((c) => c.severity === 'error').map(key));
+    return detectConflicts(candidate).filter((c) => c.severity === 'error' && !known.has(key(c)));
+  })();
+
   const handleApplyImport = () => {
     if(!preview||!candidate||!previewBase)return;
     if(state!==previewBase){setParseError('La vista previa ha quedado obsoleta. Vuelve a leer el archivo.');setCandidate(null);return;}
-    if(!window.confirm('Se incorporarán únicamente altas nuevas al horario de trabajo. ¿Confirmar?'))return;
+    const message=isGrid?`Se sustituirá el horario de ${preview.targets?.join('; ')}: entran ${preview.sessions.length} clases y salen ${removedIds.size}.${newConflicts.length?` Aparecen ${newConflicts.length} conflictos nuevos.`:''} Puedes deshacerlo. ¿Confirmar?`:'Se incorporarán únicamente altas nuevas al horario de trabajo. ¿Confirmar?';
+    if(!window.confirm(message))return;
     try{
       prepareGenericImport(state,preview);
       onApplyGenericImport(preview,previewBase);
@@ -122,8 +134,6 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <DocumentaryEditor state={state} onApply={onApplyDocumentary}/>
-      <PeriodCompletionEditor state={state} onApply={onApplyDocumentary}/>
       {/* Row 1: Export Excel & CSV */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
@@ -218,17 +228,18 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
                 Traspaso inteligente desde Excel (.xlsx) o CSV
               </h2>
               <p className="text-xs text-slate-500 mt-0.5">
-                Admite altas tabulares (Aulas, Docentes, Asignaturas, Horarios). No modifica ni elimina registros existentes. Los cuadrantes matriciales requieren conversión a filas explícitas; no se crean catálogos automáticamente a partir de sesiones.
+                Lo más sencillo: elige un grupo, descarga su cuadrante, cámbialo en Excel y vuelve a subirlo. Un cuadrante semanal sustituye el horario de ese grupo; las listas (Aulas, Docentes, Asignaturas, Horarios) solo añaden. Antes de aplicar verás los cambios.
               </p>
             </div>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
-                Grupo de destino si la fila no lo identifica (opcional)
+              <label htmlFor="import-course" className="block text-[11px] font-medium text-slate-600 mb-1">
+                Grupo (para descargar su cuadrante o si el archivo no lo indica)
               </label>
               <select
+                id="import-course"
                 value={targetCourseId}
                 onChange={(e) => {setTargetCourseId(e.target.value);parseRequest.current++;setPreview(null);setCandidate(null);}}
                 className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
@@ -242,10 +253,11 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               </select>
             </div>
             <div>
-              <label className="block text-[11px] font-medium text-slate-600 mb-1">
+              <label htmlFor="import-semester" className="block text-[11px] font-medium text-slate-600 mb-1">
                 Semestre destino por defecto
               </label>
               <select
+                id="import-semester"
                 value={targetSemesterId}
                 onChange={(e) => {setTargetSemesterId(e.target.value as SemesterId);parseRequest.current++;setPreview(null);setCandidate(null);}}
                 className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
@@ -289,6 +301,16 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               <Download className="w-3.5 h-3.5" />
               Descargar plantilla
             </button>
+            <button
+              type="button"
+              disabled={!targetCourseId}
+              title={targetCourseId ? undefined : 'Elige primero un grupo'}
+              onClick={() => { downloadGrid(state, targetCourseId, targetSemesterId).catch((err) => setParseError(err instanceof Error ? err.message : String(err))); }}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg disabled:opacity-50"
+            >
+              <Download className="w-3.5 h-3.5" />
+              Descargar cuadrante del grupo
+            </button>
           </div>
 
           {parseError && (
@@ -324,8 +346,15 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               </p>
             </div>
 
-            <span className="text-xs font-medium text-slate-600">Solo altas · sin sobrescritura</span>
+            <span className="text-xs font-medium text-slate-600">{isGrid ? `Sustituye el horario de ${preview.targets?.join('; ')} · se mantienen ${preview.keptSessions} · salen ${removedIds.size}` : 'Solo altas · sin sobrescritura'}</span>
           </div>
+
+          {newConflicts.length > 0 && (
+            <div role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800">
+              <p className="font-semibold">Conflictos nuevos: {newConflicts.length}</p>
+              <ul className="list-disc pl-5">{newConflicts.slice(0, 5).map((c, i) => <li key={i}>{c.detail}</li>)}</ul>
+            </div>
+          )}
 
           {state!==previewBase && <p className="text-xs text-red-800" role="alert">Vista previa obsoleta. Vuelve a seleccionar el archivo.</p>}
           {preview.warnings.length > 0 && (
@@ -343,8 +372,9 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
           )}
 
           <details className="text-xs border rounded p-2">
-            <summary className="cursor-pointer font-semibold">Detalle de las altas propuestas</summary>
+            <summary className="cursor-pointer font-semibold">Detalle de los cambios</summary>
             <div className="max-h-64 overflow-auto mt-2 space-y-1">
+              {previewBase?.sessions.filter(s=>removedIds.has(s.id)).map(s=><p key={'x'+s.id}>Sale: {previewBase.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.day} · {s.slotId}</p>)}
               {preview.rooms.map(r=><p key={'r'+r.id}>Aula: {r.name} · {r.capacity} plazas · {r.building}</p>)}
               {preview.professors.map(p=><p key={'p'+p.id}>Docente: {p.name} · {p.department} · {p.maxWeeklyHours} h</p>)}
               {preview.subjects.map(s=><p key={'o'+s.id}>Oferta: {s.name} · {s.courseId} · {s.semesterId} · {s.sessionsPerWeek} bloques</p>)}
@@ -366,7 +396,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
                 !candidate || state!==previewBase || (preview.rooms.length === 0 &&
                 preview.professors.length === 0 &&
                 preview.subjects.length === 0 &&
-                preview.sessions.length === 0)
+                preview.sessions.length === 0 && removedIds.size === 0)
               }
               className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50"
             >
@@ -539,6 +569,14 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
           )}
         </div>
       </section>
+
+      <details>
+        <summary className="cursor-pointer text-xs font-semibold text-slate-700 py-2">Opciones avanzadas: conciliación documental y periodos</summary>
+        <div className="space-y-4 pt-2">
+          <DocumentaryEditor state={state} onApply={onApplyDocumentary}/>
+          <PeriodCompletionEditor state={state} onApply={onApplyDocumentary}/>
+        </div>
+      </details>
     </div>
   );
 };

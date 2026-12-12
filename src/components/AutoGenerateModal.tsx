@@ -32,7 +32,8 @@ interface AutoGenerateModalProps {
   isRunning?: boolean;
   progress?: SolverProgress | null;
   canUndo: boolean;
-  onRun: (options: GenerationOptions) => void;
+  onRun: (options: GenerationOptions, excludedRoomIds: string[]) => void;
+  reservationCounts: Record<SemesterId, number>;
   onCancel?: () => void;
   onClearScope: (
     scope: 'course' | 'degree' | 'faculty',
@@ -52,6 +53,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   courseId,
   lastReport,
   draft, onApplyDraft, onNavigate,
+  reservationCounts,
   isRunning = false,
   progress = null,
   canUndo,
@@ -74,6 +76,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   const [syncLinkedGroups, setSyncLinkedGroups] = useState(true);
   const [useMultiStart, setUseMultiStart] = useState(false);
   const [seed, setSeed] = useState(1);
+  const [excludedRooms, setExcludedRooms] = useState<string[]>([]);
 
   const activeDegree = state.degrees.find((d) => d.id === degreeId);
   const activeCourse = state.courses.find((c) => c.id === courseId);
@@ -97,7 +100,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
       syncLinkedGroups,
       multiStartRuns: useMultiStart ? 3 : 1,
       seed: nextSeed,
-    });
+    }, excludedRooms.filter((id) => state.rooms.some((r) => r.id === id)));
   };
 
   return (
@@ -199,6 +202,34 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
               <button type="button" disabled={isRunning} aria-pressed={!enforceRoomCapacity} onClick={()=>{setEnforceRoomCapacity(false);setEnforceProfessorMaxHours(true);}} className={`p-3 text-left rounded-lg border text-xs ${!enforceRoomCapacity?'border-amber-500 bg-amber-50':'border-slate-200'}`}><strong>Explorar distribución</strong><span className="block mt-1 text-slate-600">Busca sin limitar el aforo; muestra después los incumplimientos. Solo borrador.</span></button>
             </div>
           </div>
+          {reservationCounts[targetSemester] > 0 && (
+            <p className="text-xs text-slate-700">
+              Reservas anotadas en este semestre: {reservationCounts[targetSemester]}. El generador no coloca clases encima de ellas.
+            </p>
+          )}
+
+          <details className="pt-2 border-t border-slate-200">
+            <summary className="cursor-pointer text-xs font-semibold text-slate-700">
+              Aulas que no se pueden usar{excludedRooms.length ? ` (${excludedRooms.length})` : ''}
+            </summary>
+            <p className="mt-2 text-[11px] text-slate-600">
+              Marca las que estén en obras o no disponibles. Afecta a las clases que se vuelvan a colocar, no a las fijadas ni a las que quedan fuera del ámbito.
+            </p>
+            <div className="mt-2 grid grid-cols-2 sm:grid-cols-3 gap-1 max-h-48 overflow-y-auto">
+              {state.rooms.map((room) => (
+                <label key={room.id} className="flex items-center gap-2 text-xs text-slate-700">
+                  <input
+                    type="checkbox"
+                    disabled={isRunning}
+                    checked={excludedRooms.includes(room.id)}
+                    onChange={(e) => setExcludedRooms((list) => e.target.checked ? [...list, room.id] : list.filter((id) => id !== room.id))}
+                  />
+                  <span>{room.name}</span>
+                </label>
+              ))}
+            </div>
+          </details>
+
           <details className="space-y-2.5 pt-2 border-t border-slate-200">
             <summary className="cursor-pointer text-xs font-semibold text-slate-700">Opciones avanzadas</summary>
             <p className="text-xs font-semibold text-slate-700">

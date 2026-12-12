@@ -9,7 +9,7 @@ import {StudentOptimizationPanel} from './components/StudentOptimizationPanel';
 import {RoomOccupancyView} from './components/RoomOccupancyView';
 import {RelocationAssistant} from './components/RelocationAssistant';
 import {prepareRelocation,relocationCanApply} from './engine/sessionRelocation';
-import { Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
+import { Fragment, Suspense, lazy, useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   BarChart3,
@@ -33,6 +33,9 @@ import { detectConflicts } from './engine/conflictDetector';
 import { generateAutomatedSchedule } from './engine/schedulerSolver';
 import { createGenerationDraft, draftCanApply, draftCapacityEstimateOnly, type GenerationDraft } from './engine/generationDraft';
 import type { SolverWorkerResponse } from './engine/solverWorker';
+import { excludeRooms } from './engine/generationLimits';
+import { validateReservations } from './engine/roomReservations';
+import { ledgerStatus, semesterAnchor } from './engine/weeklyLedger';
 import {
   GenerationOptions,
   SemesterId,
@@ -116,6 +119,7 @@ export default function App() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [toastMessage, setToastMessage] = useState<string | null>(null);
   const workerRef = useRef<Worker | null>(null);
+  const draftReservations = useRef('[]');
 
   const showToast = (msg: string) => {
     setToastMessage(msg);
@@ -170,12 +174,23 @@ export default function App() {
       showToast(`No se pudo preparar la propuesta: ${error instanceof Error ? error.message : String(error)}`);
     }
   };
+  const warnExcluded = (result: ReturnType<typeof generateAutomatedSchedule>, semester: SemesterId, excluded: string[]) => {
+    const left = result.sessions.filter((s) => s.semesterId === semester && excluded.includes(s.roomId)).length;
+    if (left) window.alert(`Atención: ${left} clases siguen en aulas que has excluido. Están fijadas, son de un periodo de continuidad o quedan fuera del ámbito elegido; cámbialas a mano.`);
+  };
   const applyReviewedDraft = () => {
     const strictOk = Boolean(draft && draftCanApply(draft, latestState.current));
     const estimateOnly = draft && !strictOk ? draftCapacityEstimateOnly(draft, latestState.current) : null;
     if (!draft || (!strictOk && !estimateOnly)) {showToast('Propuesta no aplicable. Genera de nuevo o resuelve las incidencias.');return;}
+    const semester = draft.options.semesterId, ledger = weekly.ledgers[semester];
+    if (JSON.stringify(ledger?.reservations ?? []) !== draftReservations.current) {showToast('Las reservas han cambiado desde el cálculo. Genera de nuevo.');return;}
     const warning = estimateOnly ? `La propuesta supera el aforo según cifras estimadas, no verificadas (avisos en el semestre: horario actual ${estimateOnly.base}, propuesta ${estimateOnly.proposal}). ` : '';
     if (!window.confirm(`${warning}¿Aplicar al horario de trabajo la propuesta revisada? Puedes deshacer esta operación.`)) return;
+    // Un registro que solo tiene reservas sigue siendo válido si la propuesta las respeta.
+    if (ledger && !ledger.incidents.length && ledgerStatus(draft.base, semester, ledger) === 'current') {
+      const next = { ...draft.base, sessions: draft.result.sessions };
+      if (!validateReservations(next, semester, ledger.reservations).length) weekly.setSemester(semester, { ...ledger, anchor: semesterAnchor(next, semester) });
+    }
     store.replaceSessionsIfCurrent(draft.base, draft.result.sessions);
     setDraft(null);
     showToast('Aplicación solicitada; se conserva el historial para deshacer.');
@@ -200,8 +215,11 @@ export default function App() {
     showToast('Cálculo automático cancelado.');
   };
 
-  const handleRunAutoGenerate = (options: GenerationOptions) => {
+  const handleRunAutoGenerate = (options: GenerationOptions, excludedRoomIds: string[]) => {
     setDraft(null);
+    const reservations = weekly.ledgers[options.semesterId]?.reservations ?? [];
+    draftReservations.current = JSON.stringify(reservations);
+    const runHere = () => generateAutomatedSchedule(state, options, undefined, reservations, excludeRooms(excludedRoomIds));
     if (workerRef.current) {
       workerRef.current.terminate();
       workerRef.current = null;
@@ -230,6 +248,7 @@ export default function App() {
           setIsSolverRunning(false);
           setSolverProgress(null);
           reviewSolverResult(msg.result, state, options);
+          warnExcluded(msg.result, options.semesterId, excludedRoomIds);
         } else if (msg.type === 'error') {
           worker.terminate();
           if (workerRef.current === worker) workerRef.current = null;
@@ -244,15 +263,17 @@ export default function App() {
         worker.terminate();
         if (workerRef.current === worker) workerRef.current = null;
         // Graceful fallback to synchronous execution if Worker fails to load
-        const result = generateAutomatedSchedule(state, options);
+        const result = runHere();
+        warnExcluded(result, options.semesterId, excludedRoomIds);
         setIsSolverRunning(false);
         setSolverProgress(null);
         reviewSolverResult(result, state, options);
       };
 
-      worker.postMessage({ state, options });
+      worker.postMessage({ state, options, reservations, excludedRoomIds });
     } catch {
-      const result = generateAutomatedSchedule(state, options);
+      const result = runHere();
+      warnExcluded(result, options.semesterId, excludedRoomIds);
       setIsSolverRunning(false);
       setSolverProgress(null);
       reviewSolverResult(result, state, options);
@@ -304,29 +325,24 @@ export default function App() {
   const navItems: {
     id: NavSection;
     label: string;
+    group: string;
     icon: typeof CalendarDays;
     count?: number;
     isAlert?: boolean;
   }[] = [
-    { id: 'timetable', label: 'Cuadrante', icon: CalendarDays },
-    { id: 'degrees', label: 'Titulaciones y cursos', icon: GraduationCap },
-    { id: 'subjects', label: 'Asignaturas', icon: BookOpen, count: state.subjects.length },
-    { id: 'rooms', label: 'Aulas', icon: Building2, count: state.rooms.length },
-    { id: 'occupancy', label: 'Ocupación de aulas', icon: CalendarDays },
-    { id: 'professors', label: 'Docentes', icon: Users, count: state.professors.length },
-    { id: 'incidents', label: 'Incidencias', icon: CalendarClock },
-    { id: 'reservations', label: 'Reservas', icon: CalendarPlus },
-    { id: 'indicators', label: 'Indicadores', icon: BarChart3 },
-    { id: 'versions', label: 'Versiones', icon: History },
-    {
-      id: 'conflicts',
-      label: 'Conflictos',
-      icon: AlertTriangle,
-      count: errorCount,
-      isAlert: errorCount > 0,
-    },
-    { id: 'data', label: 'Excel y respaldo', icon: FileSpreadsheet },
-    { id: 'pdf', label: 'Documento PDF', icon: FileText },
+    { id: 'timetable', label: 'Cuadrante', group: 'Horario', icon: CalendarDays },
+    { id: 'conflicts', label: 'Conflictos', group: 'Horario', icon: AlertTriangle, count: errorCount, isAlert: errorCount > 0 },
+    { id: 'occupancy', label: 'Ocupación de aulas', group: 'Horario', icon: CalendarDays },
+    { id: 'indicators', label: 'Indicadores', group: 'Horario', icon: BarChart3 },
+    { id: 'incidents', label: 'Incidencias', group: 'Cada semana', icon: CalendarClock },
+    { id: 'reservations', label: 'Reservas', group: 'Cada semana', icon: CalendarPlus },
+    { id: 'degrees', label: 'Titulaciones y cursos', group: 'Datos', icon: GraduationCap },
+    { id: 'subjects', label: 'Asignaturas', group: 'Datos', icon: BookOpen, count: state.subjects.length },
+    { id: 'rooms', label: 'Aulas', group: 'Datos', icon: Building2, count: state.rooms.length },
+    { id: 'professors', label: 'Docentes', group: 'Datos', icon: Users, count: state.professors.length },
+    { id: 'pdf', label: 'Documento PDF', group: 'Documentos y copias', icon: FileText },
+    { id: 'data', label: 'Excel y respaldo', group: 'Documentos y copias', icon: FileSpreadsheet },
+    { id: 'versions', label: 'Versiones', group: 'Documentos y copias', icon: History },
   ];
 
   const activeSectionLabel =
@@ -351,12 +367,15 @@ export default function App() {
 
         {/* Navigation Links */}
         <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto" aria-label="Navegación principal">
-          {navItems.map((item) => {
+          {navItems.map((item, index) => {
             const Icon = item.icon;
             const active = activeNav === item.id;
             return (
+              <Fragment key={item.id}>
+              {item.group !== navItems[index - 1]?.group && (
+                <p className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{item.group}</p>
+              )}
               <button
-                key={item.id}
                 type="button"
                 onClick={() => setActiveNav(item.id)}
                 aria-current={active ? 'page' : undefined}
@@ -380,14 +399,9 @@ export default function App() {
                   </span>
                 )}
               </button>
+              </Fragment>
             );
           })}
-          <a
-            href="./r27/"
-            className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-          >
-            Generación por catálogo (R27.7)
-          </a>
         </nav>
 
         {/* Quiet Institutional Footer */}
@@ -429,12 +443,15 @@ export default function App() {
               </button>
             </div>
             <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-              {navItems.map((item) => {
+              {navItems.map((item, index) => {
                 const Icon = item.icon;
                 const active = activeNav === item.id;
                 return (
+                  <Fragment key={item.id}>
+                  {item.group !== navItems[index - 1]?.group && (
+                    <p className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{item.group}</p>
+                  )}
                   <button
-                    key={item.id}
                     type="button"
                     aria-current={active ? 'page' : undefined}
                     onClick={() => {
@@ -461,14 +478,9 @@ export default function App() {
                       </span>
                     )}
                   </button>
+                  </Fragment>
                 );
               })}
-              <a
-                href="./r27/"
-                className="flex items-center gap-2.5 px-3 py-2 text-xs font-medium rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100/80"
-              >
-                Generación por catálogo (R27.7)
-              </a>
             </nav>
           </aside>
         </div>
@@ -728,6 +740,7 @@ export default function App() {
             progress={solverProgress}
             canUndo={store.canUndo}
             onRun={handleRunAutoGenerate}
+            reservationCounts={{ S1: weekly.ledgers.S1?.reservations.length ?? 0, S2: weekly.ledgers.S2?.reservations.length ?? 0 }}
             onCancel={handleCancelAutoGenerate}
             onClearScope={(sc, sem, deg, crs, keepLocked) => {
               if(!window.confirm("¿Vaciar las sesiones del ámbito seleccionado? Esta operación se puede deshacer.")) return;

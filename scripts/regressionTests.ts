@@ -18,7 +18,9 @@ import { searchReservationRooms, validateReservations, type ReservationRequest }
 import { compareSnapshots, decodeVersions, encodeVersions } from '../src/engine/versionHistory';
 import { academicDashboard } from '../src/engine/academicDashboard';
 import { sessionInTeachingWeek } from '../src/engine/academicCalendar';
-import { buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
+import { excludeRooms } from '../src/engine/generationLimits';
+import { prepareGenericImport } from '../src/engine/importAdmission';
+import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
 
 interface TestResult {
@@ -699,6 +701,51 @@ runTest('Versiones e indicadores', () => {
   assert.ok(report.occupancy.availableMinutes > 0);
   assert.equal(report.exceptional.errors.length, 0);
   return `${report.coverage.scheduledOffers}/${report.coverage.offers} ofertas con sesiones en S1`;
+});
+
+runTest('Generador: respeta reservas y aulas excluidas', () => {
+  const state = createSeedState();
+  const options: Parameters<typeof generateAutomatedSchedule>[1] = { scope: 'faculty', semesterId: 'S1', courseId: '', degreeId: '', respectLocked: true, enforceRoomCapacity: false, avoidSameDayRepeat: true, preferDefaultRoom: true, respectProfessorPreferences: true, minimizeBuildingSwitches: true, enforceProfessorMaxHours: true, optimizeLocalSearch: false, syncLinkedGroups: true, multiStartRuns: 1, seed: 1 };
+  const usage = new Map<string, number>();
+  for (const s of state.sessions) if (s.semesterId === 'S1') usage.set(s.roomId, (usage.get(s.roomId) ?? 0) + 1);
+  const excluded = [...usage].sort((a, b) => b[1] - a[1])[0][0];
+  const slot = state.config.timeSlots[0].id, day = state.config.activeDays[0];
+  const kept = [...usage.keys()].find((id) => id !== excluded)!;
+  const reservations = [{ id: 'r', semester: 'S1' as const, startWeek: 1, endWeek: 15, day, slotId: slot, roomId: kept, kind: 'maintenance' as const, title: 'Obras', attendees: 0 }];
+  const plain = generateAutomatedSchedule(state, options);
+  const limited = generateAutomatedSchedule(state, options, undefined, reservations, excludeRooms([excluded]));
+  const inExcluded = (rows: ScheduledSession[]) => rows.filter((s) => s.semesterId === 'S1' && s.roomId === excluded).length;
+  const onReservation = limited.sessions.filter((s) => s.semesterId === 'S1' && s.roomId === kept && s.day === day && s.slotId === slot).length;
+  assert.equal(onReservation, 0);
+  const originalIds = new Set(state.sessions.map((s) => s.id));
+  assert.equal(limited.sessions.filter((s) => s.semesterId === 'S1' && s.roomId === excluded && !originalIds.has(s.id)).length, 0);
+  assert.ok(inExcluded(limited.sessions) < inExcluded(plain.sessions));
+  return `aula excluida ${excluded}: ${inExcluded(plain.sessions)} clases antes, ${inExcluded(limited.sessions)} despues; ${limited.report.totalPlaced}/${limited.report.totalRequested} colocados`;
+});
+
+runTest('Excel: cuadrante semanal de ida y vuelta', () => {
+  const state = createSeedState();
+  let groups = 0;
+  for (const semester of ['S1', 'S2'] as const) for (const course of state.courses) {
+    if (!course.semesters[semester].enabled || (course.semesters[semester].parallelRoomIds?.length ?? 0) > 1) continue;
+    const same = parseSpreadsheetSheets('c.xlsx', buildGridSheets(state, course.id, semester), state, { fallbackSemesterId: semester });
+    assert.equal(same.sessions.length + (same.removedSessionIds?.length ?? 0) + same.subjects.length, 0, `${semester} ${course.fullTitle}`);
+    groups++;
+  }
+  const course = state.courses.find((c) => c.id === 'course-edsoc-1')!;
+  const sheets = buildGridSheets(state, course.id, 'S1');
+  const header = sheets[0].data.findIndex((r) => r[0] === 'Franja');
+  const row = sheets[0].data.findIndex((r, i) => i > header && r.slice(1).some(Boolean));
+  const col = sheets[0].data[row].findIndex((v, i) => i > 0 && v);
+  sheets[0].data[row][col] = 'Asignatura de prueba';
+  const edited = parseSpreadsheetSheets('c.xlsx', sheets, state, {});
+  assert.equal(edited.subjects.length, 1);
+  assert.equal(edited.sessions.length, 1);
+  assert.ok((edited.removedSessionIds?.length ?? 0) >= 1);
+  const result = prepareGenericImport(state, edited);
+  assert.equal(result.sessions.length, state.sessions.length + 1 - edited.removedSessionIds!.length);
+  assert.throws(() => parseSpreadsheetSheets('c.xlsx', [{ sheet: 'x', data: [['Franja', 'LUNES', 'MARTES', 'MIERCOLES'], ['8-10', 'Algo', '', '']] }], state, {}), /grupo/);
+  return `${groups} cuadrantes sin cambios al resubirlos; edicion aplicada`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

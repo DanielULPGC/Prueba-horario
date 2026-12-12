@@ -1,4 +1,5 @@
 import {sessionTeachingRange} from '../engine/academicCalendar';
+import { resolveUlpgcSubjectCode } from '../data/ulpgcSubjectCodes';
 import {assessPublication} from '../engine/publicationPolicy';
 import {sanitizeSpreadsheetText,escapeCsvField,escapeHtml,escapeIcsText,foldIcsLine} from './exportSafety';
 import {validateScheduleIndependently} from '../engine/independentValidator';
@@ -409,6 +410,11 @@ export interface ParsedImportPreview {
   subjects: Subject[];
   sessions: ScheduledSession[];
   warnings: string[];
+  /** Solo en cuadrantes: sesiones del grupo que dejan de figurar en la hoja. */
+  removedSessionIds?: string[];
+  keptSessions?: number;
+  /** Grupos cuyo horario se sustituye, para confirmarlos antes de aplicar. */
+  targets?: string[];
 }
 
 export interface SmartImportOptions {
@@ -477,6 +483,12 @@ export function parseSpreadsheetSheets(fileName:string,sheets:{sheet:string;data
   };
   const newId=(prefix:string,n:number)=>`${prefix}-imp-${stamp}-${n}`;
   const tables:{kind:'rooms'|'professors'|'subjects'|'sessions';rows:Record<string,string>[]}[]=[], matrices:typeof sheets=[];
+  const filled=sheets.filter(sh=>sh.data.some(r=>r.some(v=>String(v??'').trim())));
+  const grids=filled.filter(sh=>isMatrixSheet(sh.data).isMatrix);
+  if(grids.length){
+    if(grids.length!==filled.length)fail('Sube los cuadrantes semanales y las listas (Aulas, Docentes, Asignaturas, Horarios) en archivos distintos.');
+    return parseGridSheets(fileName,grids,state,options);
+  }
   for(const sh of sheets){
     if(!sh.data.some(r=>r.some(v=>String(v??'').trim())))continue;
     if(isMatrixSheet(sh.data).isMatrix){matrices.push(sh);continue;}
@@ -543,11 +555,122 @@ export function parseSpreadsheetSheets(fileName:string,sheets:{sheet:string;data
     sessions.push(ses);
   };
   for(const r of rows('sessions'))addSession(r);
-  // Matrices do not carry sufficient identity/period/room metadata for safe automatic mapping.
-  if(matrices.length)fail('Cuadrante matricial: conviértalo a filas explícitas de Horarios (grupo, semestre, asignatura, día, franja, aula y periodo). Importación automática suspendida hasta validar su correspondencia.');
   const preview:ParsedImportPreview={fileName,detectedFormat:'tabular',rooms,professors,subjects,sessions,warnings:[...new Set(warnings)]};
   if(!rooms.length&&!professors.length&&!subjects.length&&!sessions.length)preview.warnings.push('No hay altas nuevas que aplicar.');
   return preview;
+}
+
+/** Cuadrante semanal (franjas en filas, días en columnas): representa el horario completo de un grupo y semestre. */
+function parseGridSheets(fileName:string,sheets:{sheet:string;data:unknown[][]}[],state:AppState,options?:SmartImportOptions):ParsedImportPreview{
+  const fail=(m:string):never=>{throw new Error(m);};
+  const stamp=globalThis.crypto.randomUUID();
+  const subjects:Subject[]=[],sessions:ScheduledSession[]=[],warnings:string[]=[],removed:string[]=[];
+  const scopes=new Set<string>(),targets:string[]=[];let kept=0;
+  const roomByName=(v:string)=>state.rooms.find(r=>[r.id,r.name,r.shortName].some(n=>normalizeStr(n)===normalizeStr(v)));
+  for(const sh of sheets){
+    const info=isMatrixSheet(sh.data),where=`Hoja «${sh.sheet}»`;
+    const heading=sh.data.slice(0,info.headerRowIdx).flat().map(v=>String(v??'').trim()).filter(Boolean);
+    const named=state.courses.filter(c=>[sh.sheet,...heading].some(t=>normalizeStr(t)===normalizeStr(c.fullTitle)));
+    if(named.length>1)fail(`${where}: menciona varios grupos.`);
+    const course=named[0]??state.courses.find(c=>c.id===options?.fallbackCourseId)??fail(`${where}: no reconozco el grupo. Elígelo en «Grupo» antes de subir el archivo.`);
+    const semester=detectMatrixSemester(sh.sheet,heading.join(' '),options?.fallbackSemesterId??'S1');
+    const cfg=course.semesters[semester];
+    if(!cfg.enabled)fail(`${where}: el grupo no tiene docencia en ${semester}.`);
+    if((cfg.parallelRoomIds?.length??0)>1)fail(`${where}: este grupo usa aulas paralelas; súbelo como lista de Horarios.`);
+    let periodId:string|undefined;
+    if(cfg.weekPeriods?.length){
+      const m=/semanas?\s*(\d+)(?:\s*(?:-|–|a)\s*(\d+))?/i.exec([sh.sheet,...heading].join(' '));
+      let found=m?cfg.weekPeriods.filter(p=>p.startWeek===Number(m[1])&&p.endWeek===Number(m[2]??m[1])):[];
+      // Algunos grupos tienen dos horarios en las mismas semanas: los distingue el rótulo del periodo.
+      if(found.length>1)found=found.filter(p=>p.title&&heading.some(t=>normalizeStr(t)===normalizeStr(p.title!)));
+      if(found.length!==1)fail(`${where}: este grupo cambia de horario según las semanas. Escribe encima de la tabla cuál es (${cfg.weekPeriods.map(p=>`SEMANAS ${p.startWeek}-${p.endWeek}${p.title?` · ${p.title}`:''}`).join('; ')}) o descarga el cuadrante del grupo y edítalo.`);
+      periodId=found[0].id;
+    }
+    const scope=JSON.stringify([course.id,semester,periodId??'']);
+    if(scopes.has(scope))fail(`${where}: repite un grupo y semestre ya incluidos.`);scopes.add(scope);
+    const previous=state.sessions.filter(s=>s.courseId===course.id&&s.semesterId===semester&&(!periodId||s.periodId===periodId));
+    targets.push(`${course.fullTitle} (${semester}${periodId?`, semanas ${cfg.weekPeriods!.find(p=>p.id===periodId)!.startWeek}-${cfg.weekPeriods!.find(p=>p.id===periodId)!.endWeek}`:''})`);
+    const used=new Set<string>(),counts=new Map<string,{normal:number;gran_grupo:number;desdoblado:number}>();let classes=0;
+    for(let r=info.headerRowIdx+1;r<sh.data.length;r++){
+      const row=sh.data[r]??[],rawSlot=String(row[info.slotColIdx]??'').trim();
+      if(!info.dayCols.some(d=>String(row[d.colIdx]??'').trim()))continue;
+      if(!rawSlot){warnings.push(`${where}, fila ${r+1}: sin franja, no se lee.`);continue;}
+      const slotId=parseSlotId(rawSlot,state.config.timeSlots)||fail(`${where}, fila ${r+1}: franja no reconocida «${rawSlot}».`);
+      for(const {colIdx,day} of info.dayCols){
+        const entries:{line:string;roomId?:string}[]=[];
+        for(const line of String(row[colIdx]??'').split(/\r?\n/).map(v=>v.trim()).filter(Boolean)){
+          const room=roomByName(line);
+          if(room&&entries.length)entries[entries.length-1].roomId=room.id;
+          else if(/^aula\b/i.test(line))fail(`${where}: aula no reconocida «${line}».`);
+          else entries.push({line});
+        }
+        for(const entry of entries){
+          const kind:SessionKind=/\([^)]*desdobl[^)]*\)/i.test(entry.line)?'desdoblado':/\(gran grupo\)/i.test(entry.line)?'gran_grupo':'normal';
+          const computer=/\(aula inform[aá]tica\)/i.test(entry.line);
+          const name=entry.line.replace(/\((grupo desdoblado|gran grupo|desdoble|aula inform[aá]tica)\)/gi,'').replace(/\s+/g,' ').trim();
+          if(!name)continue;
+          const candidates=[...state.subjects,...subjects].filter(x=>x.courseId===course.id&&x.semesterId===semester);
+          let matches=candidates.filter(x=>normalizeStr(x.name)===normalizeStr(entry.line));
+          if(!matches.length)matches=candidates.filter(x=>normalizeStr(x.name)===normalizeStr(name));
+          const ids=new Set(matches.map(x=>x.id));
+          // Una clase que ya está en ese día, franja y aula se conserva tal cual.
+          const same=previous.find(s=>!used.has(s.id)&&ids.has(s.subjectId)&&s.day===day&&s.slotId===slotId&&s.kind===kind&&(!entry.roomId||s.roomId===entry.roomId));
+          if(!same&&matches.length>1){const here=matches.filter(x=>previous.some(s=>s.subjectId===x.id));if(here.length===1)matches=here;else fail(`${where}: hay varias asignaturas llamadas «${name}».`);}
+          let subject=same?candidates.find(x=>x.id===same.subjectId)!:matches[0];
+          if(!subject){
+            const code=resolveUlpgcSubjectCode(course.degreeId,name);
+            subject={id:`sub-grid-${stamp}-${subjects.length}`,...(code&&!candidates.some(x=>x.code===code)?{code}:{}),degreeId:course.degreeId,courseId:course.id,semesterId:semester,name:name.toUpperCase(),color:AUTO_COLORS[subjects.length%AUTO_COLORS.length],sessionsPerWeek:0,requiredRoomType:computer?'informatica':'ordinaria',professorId:'',isElective:false,hasDesdoble:false};
+            subjects.push(subject);
+            warnings.push(`Asignatura nueva en ${course.fullTitle}: ${subject.name}. Revisa su ficha.`);
+          }
+          classes++;
+          const count=counts.get(subject.id)??{normal:0,gran_grupo:0,desdoblado:0};count[kind]++;counts.set(subject.id,count);
+          if(same){used.add(same.id);kept++;continue;}
+          const usual=previous.find(s=>s.subjectId===subject.id&&s.kind===kind)?.roomId;
+          const roomId=entry.roomId??usual??(computer?state.rooms.find(x=>x.type==='informatica')?.id:undefined)??cfg.defaultRoomId;
+          if(!state.rooms.some(x=>x.id===roomId))fail(`${where}: el grupo no tiene aula habitual; indica el aula debajo de la asignatura.`);
+          sessions.push({id:`ses-grid-${stamp}-${sessions.length}`,degreeId:course.degreeId,courseId:course.id,semesterId:semester,subjectId:subject.id,day,slotId,roomId,professorId:subject.professorId,kind,...(periodId?{periodId}:{}),...(subject.sharedOfferKey?{sharedOfferKey:subject.sharedOfferKey}:{}),locked:false});
+        }
+      }
+    }
+    if(!classes)fail(`${where}: no contiene ninguna clase. Para vaciar un horario usa «Generar horario».`);
+    const gone=previous.filter(s=>!used.has(s.id));
+    const locked=gone.filter(s=>s.locked).length;
+    if(locked)warnings.push(`${course.fullTitle}: ${locked} clases fijadas que no figuran en la hoja se conservan.`);
+    removed.push(...gone.filter(s=>!s.locked).map(s=>s.id));
+    for(const subject of subjects){const c=counts.get(subject.id);if(!c)continue;subject.sessionsPerWeek=c.normal+c.gran_grupo+c.desdoblado;if(c.gran_grupo||c.desdoblado){subject.hasDesdoble=true;subject.granGrupoSessions=c.gran_grupo;subject.desdobladoSessions=c.desdoblado;}}
+    const moved=[...sessions,...gone].filter(s=>s.courseId===course.id&&s.semesterId===semester&&s.sharedOfferKey).length;
+    if(moved)warnings.push(`${course.fullTitle}: cambian ${moved} registros de docencia compartida con otros grupos; esos otros grupos no se modifican.`);
+  }
+  if(!sessions.length&&!removed.length)warnings.push('El cuadrante coincide con el horario actual: no hay cambios.');
+  return {fileName,detectedFormat:'matrix',rooms:[],professors:[],subjects,sessions,warnings:[...new Set(warnings)],removedSessionIds:removed,keptSessions:kept,targets};
+}
+
+/** Cuadrante editable de un grupo, en el mismo formato que admite la subida. */
+export function buildGridSheets(state:AppState,courseId:string,semester:SemesterId){
+  const course=state.courses.find(c=>c.id===courseId);
+  if(!course||!course.semesters[semester].enabled)throw new Error('El grupo no tiene docencia en ese semestre.');
+  const days=state.config.activeDays;
+  return (course.semesters[semester].weekPeriods?.length?course.semesters[semester].weekPeriods!:[undefined]).map((period,index)=>{
+    const rows=state.sessions.filter(s=>s.courseId===courseId&&s.semesterId===semester&&(!period||s.periodId===period.id));
+    const weeks=period?`SEMANAS ${period.startWeek}-${period.endWeek}`:'';
+    const cell=(day:DayId,slotId:string)=>rows.filter(s=>s.day===day&&s.slotId===slotId).map(s=>{
+      const mark=s.kind==='desdoblado'?' (desdoble)':s.kind==='gran_grupo'?' (gran grupo)':'';
+      return `${state.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId}${mark}\n${state.rooms.find(r=>r.id===s.roomId)?.name??s.roomId}`;
+    }).join('\n');
+    return {sheet:period?`${semester} ${weeks.toLowerCase()} (${index+1})`:semester,data:[
+      [course.fullTitle],
+      [`${semester==='S1'?'PRIMER':'SEGUNDO'} SEMESTRE ${weeks}`.trim()],
+      ...(period?.title?[[period.title]]:[]),
+      ['Franja',...days.map(d=>DAY_LABELS[d])],
+      ...state.config.timeSlots.map(t=>[t.label,...days.map(d=>cell(d,t.id))]),
+    ] as string[][]};
+  });
+}
+export async function downloadGrid(state:AppState,courseId:string,semester:SemesterId):Promise<void>{
+  const sheets=buildGridSheets(state,courseId,semester).map(({sheet,data})=>({sheet,columns:data[data.length-1].map((_,i)=>({width:i?32:12})),data:data.map(row=>row[0]==='Franja'?makeHeaderRow(row):row.map(value=>({...strCell(value),wrap:true,alignVertical:'top' as const})))}));
+  const blob=await writeXlsxFile(sheets).toBlob();
+  triggerDownload(blob,`cuadrante_${semester}_${courseId}.xlsx`);
 }
 
 export function detectMatrixSemester(

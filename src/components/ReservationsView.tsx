@@ -34,7 +34,7 @@ export function ReservationsView({state,semester,onSemester,weekly,notify}:{stat
  };
  return <div className="space-y-4">
   <section className={card}>
-   <header><h2 className="text-xl font-semibold text-[#005A8C]">Reservas de espacios</h2><p className="text-sm text-slate-600">Registro de trabajo para reuniones, seminarios, defensas o mantenimiento. No sustituye al sistema institucional de reservas ni conoce actividades anotadas fuera de esta aplicación.</p></header>
+   <header><h2 className="text-xl font-semibold text-[#005A8C]">Reservas de espacios</h2><p className="text-sm text-slate-600">Registro de trabajo para reuniones, seminarios, defensas o mantenimiento. El generador de horarios respeta lo anotado aquí. No sustituye al sistema institucional de reservas ni conoce actividades anotadas fuera de esta aplicación.</p></header>
    <LedgerBar state={state} semester={semester} weekly={weekly} notify={notify}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
     <SemesterWeek semester={semester} onSemester={onSemester} week={week} onWeek={setWeek}/>

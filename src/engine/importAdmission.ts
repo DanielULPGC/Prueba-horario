@@ -5,8 +5,18 @@ import {validateScheduleIndependently} from './independentValidator';
 import {detectConflicts} from './conflictDetector';
 
 // Import is append-only. Changes/deletions belong to explicit editors or full JSON restore.
-export function prepareGenericImport(base:AppState,patch:Pick<ParsedImportPreview,'rooms'|'professors'|'subjects'|'sessions'>):AppState{
+type ImportPatch=Pick<ParsedImportPreview,'rooms'|'professors'|'subjects'|'sessions'|'removedSessionIds'>;
+/** Un cuadrante sustituye el horario del grupo. Sus conflictos se muestran antes de aplicar, no lo impiden. */
+function prepareGridImport(base:AppState,patch:ImportPatch&{removedSessionIds:string[]}):AppState{
+  const removed=new Set(patch.removedSessionIds);
+  for(const id of removed){const row=base.sessions.find(s=>s.id===id);if(!row||row.locked)throw new Error('No se puede retirar la sesión '+id);}
+  const candidate={...base,subjects:[...base.subjects,...structuredClone(patch.subjects)],sessions:[...base.sessions.filter(s=>!removed.has(s.id)),...structuredClone(patch.sessions)]};
+  const valid=validateState(candidate);if(!valid.valid)throw new Error('Importación rechazada: '+valid.error);
+  return candidate;
+}
+export function prepareGenericImport(base:AppState,patch:ImportPatch):AppState{
   const checked=validateState(base);if(!checked.valid)throw new Error('Estado de referencia inválido: '+checked.error);
+  if(patch.removedSessionIds)return prepareGridImport(base,{...patch,removedSessionIds:patch.removedSessionIds});
   const add=<T extends {id:string}>(original:T[],incoming:T[],label:string):T[]=>{
     const ids=new Set(original.map(x=>x.id));for(const row of incoming){if(ids.has(row.id))throw new Error(`${label}: identificador existente o duplicado ${row.id}`);ids.add(row.id);}return [...original,...structuredClone(incoming)];
   };
@@ -41,7 +51,7 @@ export function prepareGenericImport(base:AppState,patch:Pick<ParsedImportPrevie
   return candidate;
 }
 
-export function applyGenericImportIfCurrent(current:AppState,base:AppState,patch:Pick<ParsedImportPreview,'rooms'|'professors'|'subjects'|'sessions'>):AppState{
+export function applyGenericImportIfCurrent(current:AppState,base:AppState,patch:ImportPatch):AppState{
   if(current!==base)return current;
   return prepareGenericImport(current,patch);
 }
