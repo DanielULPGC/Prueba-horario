@@ -3,19 +3,20 @@ import type {AppState,SemesterId} from '../types/schedule';
 import {academicDashboard} from '../engine/academicDashboard';
 import type {SemesterLedger} from '../engine/weeklyLedger';
 import {button,card,DataTable,download,Field,field,SemesterWeek} from './weeklyShared';
+import {currentWeek} from '../engine/teachingDates';
 
 const num=(n:number)=>n.toLocaleString('es-ES',{maximumFractionDigits:2});
 const percent=(part:number,whole:number)=>whole?num(100*part/whole)+' %':'No evaluable';
 const cellLabels:Record<string,string>={teaching:'Docencia',reserved:'Reserva',maintenance:'Mantenimiento',unknown:'Incierta',free:'Sin registro'};
 
 export function IndicatorsView({state,semester,onSemester,ledger,versions}:{state:AppState;semester:SemesterId;onSemester:(s:SemesterId)=>void;ledger?:SemesterLedger;versions:number}){
- const [week,setWeek]=useState(1),[degree,setDegree]=useState('');
+ const [week,setWeek]=useState(()=>currentWeek(state,semester)),[degree,setDegree]=useState('');
  const result=useMemo(()=>{try{return {report:academicDashboard(state,semester,week,ledger),error:''};}catch(e){return {report:null,error:e instanceof Error?e.message:String(e)};}},[state,semester,week,ledger]);
  const r=result.report;
  return <div className="space-y-4">
   <section className={card}>
    <header><h2 className="text-xl font-semibold text-[#005A8C]">Indicadores del horario</h2><p className="text-sm text-slate-600">Recuentos calculados a partir de los registros. No miden asistencia real ni certifican cumplimiento curricular.</p></header>
-   <div className="grid gap-3 sm:grid-cols-3"><SemesterWeek semester={semester} onSemester={onSemester} week={week} onWeek={setWeek}/><Field label="Titulación del detalle"><select className={field} value={degree} onChange={e=>setDegree(e.target.value)}><option value="">Todas</option>{state.degrees.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></Field></div>
+   <div className="grid gap-3 sm:grid-cols-3"><SemesterWeek state={state} semester={semester} onSemester={onSemester} week={week} onWeek={setWeek}/><Field label="Titulación del detalle"><select className={field} value={degree} onChange={e=>setDegree(e.target.value)}><option value="">Todas</option>{state.degrees.map(d=><option key={d.id} value={d.id}>{d.name}</option>)}</select></Field></div>
    {result.error&&<p role="alert" className="text-sm text-red-700">No se pudieron calcular: {result.error}</p>}
    {r&&<div className="grid grid-cols-2 gap-2 lg:grid-cols-3">{[
     ['Ofertas con sesiones',`${r.coverage.scheduledOffers} de ${r.coverage.offers}`,'Presencia en el horario, no completitud'],

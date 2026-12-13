@@ -6,12 +6,13 @@ import {sessionInTeachingWeek} from '../engine/academicCalendar';
 import {prepareEffectiveWeekDocument,scheduleDocumentCsv} from '../engine/scheduleDocuments';
 import {ledgerErrors,ledgerStatus,semesterAnchor} from '../engine/weeklyLedger';
 import type {WeeklyStore} from '../store/useWeeklyLedgers';
-import {button,card,download,Field,field,LedgerBar,primary,SemesterWeek,WEEKS} from './weeklyShared';
+import {button,card,download,Field,field,LedgerBar,primary,SemesterWeek,weekOptions} from './weeklyShared';
+import {currentWeek,weekLong,weekShort} from '../engine/teachingDates';
 
 const kinds={cancel:'Suspensión',replace:'Sustitución docente',move:'Cambio puntual',recover:'Recuperación en otra semana'} as const;
 
 export function IncidentsView({state,semester,onSemester,weekly,initialCourseId,notify}:{state:AppState;semester:SemesterId;onSemester:(s:SemesterId)=>void;weekly:WeeklyStore;initialCourseId:string;notify:(m:string)=>void}){
- const [week,setWeek]=useState(1),[courseId,setCourseId]=useState(initialCourseId),[sessionId,setSessionId]=useState(''),[kind,setKind]=useState<Incident['kind']>('cancel');
+ const [week,setWeek]=useState(()=>currentWeek(state,semester)),[courseId,setCourseId]=useState(initialCourseId),[sessionId,setSessionId]=useState(''),[kind,setKind]=useState<Incident['kind']>('cancel');
  const [day,setDay]=useState<DayId>(state.config.activeDays[0]),[slotId,setSlotId]=useState(state.config.timeSlots[0]?.id??''),[roomId,setRoomId]=useState(''),[teacherId,setTeacherId]=useState(''),[recoveryWeek,setRecoveryWeek]=useState(2),[reason,setReason]=useState('');
  const [check,setCheck]=useState<{incident:Incident;basis:unknown[];errors:string[];warnings:string[]}|null>(null),[options,setOptions]=useState<Incident[]|null>(null);
  const ledger=weekly.ledgers[semester],status=ledgerStatus(state,semester,ledger),incidents=ledger?.incidents??[],reservations=ledger?.reservations??[];
@@ -51,14 +52,14 @@ export function IncidentsView({state,semester,onSemester,weekly,initialCourseId,
    <header><h2 className="text-xl font-semibold text-[#005A8C]">Incidencias semanales</h2><p className="text-sm text-slate-600">Suspensiones, sustituciones, cambios puntuales y recuperaciones de una semana concreta. Se anotan aparte y el horario ordinario no se modifica.</p></header>
    <LedgerBar state={state} semester={semester} weekly={weekly} notify={notify}/>
    <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-    <SemesterWeek semester={semester} onSemester={onSemester} week={week} onWeek={setWeek}/>
+    <SemesterWeek state={state} semester={semester} onSemester={onSemester} week={week} onWeek={setWeek}/>
     <div className="sm:col-span-2"><Field label="Grupo"><select className={field} value={course?.id} onChange={e=>{setCourseId(e.target.value);setSessionId('');}}>{state.courses.filter(c=>c.semesters[semester].enabled).map(c=><option key={c.id} value={c.id}>{c.fullTitle}</option>)}</select></Field></div>
     <div className="sm:col-span-2"><Field label="Clase afectada"><select className={field} value={source?.id??''} onChange={e=>{const s=sessions.find(x=>x.id===e.target.value);setSessionId(e.target.value);setOptions(null);if(s){setDay(s.day);setSlotId(s.slotId);setRoomId(s.roomId);}}}><option value="">Selecciona una clase</option>{sessions.map(s=><option key={s.id} value={s.id}>{describe(s)}</option>)}</select></Field></div>
     <Field label="Tipo"><select className={field} value={kind} onChange={e=>{setKind(e.target.value as Incident['kind']);setOptions(null);}}>{Object.entries(kinds).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
     <Field label="Motivo"><input className={field} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)}/></Field>
     {kind==='replace'&&<div className="sm:col-span-2"><Field label="Docente sustituto"><select className={field} value={teacherId} onChange={e=>setTeacherId(e.target.value)}><option value="">Selecciona docente</option>{state.professors.map(p=><option key={p.id} value={p.id}>{p.name}</option>)}</select></Field></div>}
     {(kind==='move'||kind==='recover')&&<>
-     {kind==='recover'&&<Field label="Semana de recuperación"><select className={field} value={recoveryWeek} onChange={e=>setRecoveryWeek(Number(e.target.value))}>{WEEKS.map(w=><option key={w} value={w}>{w}</option>)}</select></Field>}
+     {kind==='recover'&&<Field label="Semana de recuperación"><select className={field} value={recoveryWeek} onChange={e=>setRecoveryWeek(Number(e.target.value))}>{weekOptions(state,semester)}</select></Field>}
      <Field label="Nuevo día"><select className={field} value={day} onChange={e=>setDay(e.target.value as DayId)}>{state.config.activeDays.map(d=><option key={d} value={d}>{DAY_LABELS[d]}</option>)}</select></Field>
      <Field label="Nueva franja"><select className={field} value={slotId} onChange={e=>setSlotId(e.target.value)}>{state.config.timeSlots.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></Field>
      <Field label="Nueva aula"><select className={field} value={roomId||source?.roomId||''} onChange={e=>setRoomId(e.target.value)}>{state.rooms.map(r=><option key={r.id} value={r.id}>{r.name} · {r.capacity} plazas</option>)}</select></Field>
@@ -73,7 +74,7 @@ export function IncidentsView({state,semester,onSemester,weekly,initialCourseId,
    <div aria-live="polite">{fresh&&(fresh.errors.length?<ul className="list-disc pl-5 text-xs text-red-700">{fresh.errors.map(e=><li key={e}>{e}</li>)}</ul>:<div className="text-xs text-emerald-800"><p>Compatible con las restricciones comprobadas.</p>{fresh.warnings.map(w=><p key={w} className="text-amber-800">{w}</p>)}</div>)}</div>
   </section>
   <section className={card}>
-   <h3 className="font-semibold">Horario de la semana {week} · {semester} · {course?.fullTitle}</h3>
+   <h3 className="font-semibold">Horario de la semana {week}{weekLong(state,semester,week)&&` (${weekLong(state,semester,week)})`} · {semester} · {course?.fullTitle}</h3>
    <p className="text-xs text-slate-600">{state.config.facultyAcronym}. Borrador no publicado.</p>
    {!projection?<p className="text-sm text-amber-800">Revalida el registro para ver la semana.</p>:projection.errors.length?<p role="alert" className="text-sm text-red-700">{projection.errors.join(' · ')}</p>:<>
     <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{state.config.activeDays.map(d=><div key={d} className="rounded-lg border border-slate-200 p-2 text-xs"><strong>{DAY_LABELS[d]}</strong>
@@ -86,7 +87,7 @@ export function IncidentsView({state,semester,onSemester,weekly,initialCourseId,
   <section className={card+' no-print'}>
    <h3 className="font-semibold">Incidencias anotadas en {semester} ({incidents.length})</h3>
    {!incidents.length&&<p className="text-xs text-slate-600">No hay incidencias registradas.</p>}
-   {incidents.map(i=>{const s=state.sessions.find(x=>x.id===i.sessionId);return <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs"><div><strong>{kinds[i.kind]} · semana {i.week}{i.kind==='recover'?` → ${i.recoveryWeek}`:''}</strong><p>{s?describe(s):'La clase ya no existe'}</p><p className="text-slate-600">{i.reason}</p></div><button type="button" className={button} disabled={status==='stale'} onClick={()=>remove(i.id)}>Retirar</button></div>;})}
+   {incidents.map(i=>{const s=state.sessions.find(x=>x.id===i.sessionId);return <div key={i.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs"><div><strong>{kinds[i.kind]} · semana {i.week}{weekShort(state,semester,i.week)&&` (${weekShort(state,semester,i.week)})`}{i.kind==='recover'&&i.recoveryWeek?` → ${i.recoveryWeek}${weekShort(state,semester,i.recoveryWeek)&&` (${weekShort(state,semester,i.recoveryWeek)})`}`:''}</strong><p>{s?describe(s):'La clase ya no existe'}</p><p className="text-slate-600">{i.reason}</p></div><button type="button" className={button} disabled={status==='stale'} onClick={()=>remove(i.id)}>Retirar</button></div>;})}
   </section>
  </div>;
 }

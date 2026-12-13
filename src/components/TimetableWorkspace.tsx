@@ -35,6 +35,8 @@ import {
   weekRangesOverlap,
 } from '../engine/conflictDetector';
 import { SessionEditorDrawer } from './SessionEditorDrawer';
+import { useNarrow } from './useNarrow';
+import { todayUtc } from '../engine/teachingDates';
 
 export type TimetableViewMode = 'course' | 'room' | 'professor';
 
@@ -128,6 +130,8 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
   onOpenScenarios,
 }) => {
   const [viewMode, setViewMode] = useState<TimetableViewMode>('course');
+  const narrow = useNarrow();
+  const [chosenDay, setChosenDay] = useState<DayId>(() => (['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES', 'VIERNES'] as const)[todayUtc().getUTCDay() - 1] ?? 'LUNES');
   const [selectedRoomId, setSelectedRoomId] = useState<string>(
     state.rooms.find((r) => r.type === 'informatica')?.id ?? state.rooms[0]?.id ?? ''
   );
@@ -288,6 +292,10 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
     if (!defRoom) return 'Aula por asignar';
     return `${defRoom.name} (${defRoom.building})`;
   }, [courseSem, roomMap]);
+
+  const mobileDay = state.config.activeDays.includes(chosenDay) ? chosenDay : state.config.activeDays[0];
+  const shownDays = narrow ? state.config.activeDays.filter((d) => d === mobileDay) : state.config.activeDays;
+  const tableWidth = (parallel = 1) => (narrow ? { minWidth: parallel > 1 ? 120 + parallel * 140 : 0 } : undefined);
 
   const hasParallelRooms = Boolean(
     courseSem?.parallelRoomIds && courseSem.parallelRoomIds.length > 1
@@ -547,6 +555,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
     const weeksText = opts.weeksLabel.replace(/^SEMANA\s+/i, '');
     const showParallel = hasParallelRooms && !opts.periodId;
     const colsPerDay = showParallel ? parallelRoomIds : [undefined];
+    const days = narrow ? opts.days.filter((d) => d === mobileDay) : opts.days;
 
     return (
       <div
@@ -564,23 +573,24 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
           </div>
         )}
 
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse table-fixed min-w-[780px]">
+        {days.length === 0 && <p className="px-5 py-4 text-sm text-slate-700">No hay clase el {DAY_LABELS[mobileDay].toLowerCase()} en este periodo.</p>}
+        <div className={days.length === 0 ? 'hidden' : 'overflow-x-auto'}>
+          <table className={`w-full border-collapse table-fixed ${narrow ? '' : 'min-w-[780px]'}`} style={tableWidth(showParallel ? parallelRoomIds.length : 1)}>
             <thead>
               <tr className="bg-slate-50/90 border-b border-slate-200">
                 <th
                   rowSpan={showParallel ? 2 : 1}
-                  className="w-24 px-2 py-2.5 text-[11px] font-mono font-semibold text-slate-500 text-center border-r border-slate-200"
+                  className={`${narrow ? 'w-16 px-1' : 'w-24 px-2'} py-2.5 text-[11px] font-mono font-semibold text-slate-600 text-center border-r border-slate-200`}
                 >
                   {opts.weeksLabel}
                 </th>
                 <th
                   rowSpan={showParallel ? 2 : 1}
-                  className="w-20 px-2 py-2.5 text-[11px] font-mono font-semibold text-slate-600 text-center border-r border-slate-200"
+                  className={`${narrow ? 'w-14 px-1' : 'w-20 px-2'} py-2.5 text-[11px] font-mono font-semibold text-slate-600 text-center border-r border-slate-200`}
                 >
                   HORA
                 </th>
-                {opts.days.map((day) => (
+                {days.map((day) => (
                   <th
                     key={day}
                     colSpan={showParallel ? parallelRoomIds.length : 1}
@@ -592,7 +602,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
               </tr>
               {showParallel && (
                 <tr className="bg-slate-50/60 border-b border-slate-200">
-                  {opts.days.map((day) =>
+                  {days.map((day) =>
                     parallelRoomIds.map((rid) => {
                       const rm = roomMap.get(rid);
                       return (
@@ -648,7 +658,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                         )}
                     </td>
 
-                    {opts.days.map((day) =>
+                    {days.map((day) =>
                       colsPerDay.map((pRoomId) => {
                         const cellKey = `${opts.tableKey}__${day}__${pRoomId ?? 'single'}__${slot.id}`;
                         const isDragOver = dragOverCellKey === cellKey;
@@ -1337,6 +1347,17 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
         </div>
       </div>
 
+      {narrow && (
+        <div role="group" aria-label="Día que se muestra" className="no-print grid grid-flow-col auto-cols-fr gap-1 p-1 bg-slate-100 rounded-lg">
+          {state.config.activeDays.map((d) => (
+            <button key={d} type="button" aria-pressed={mobileDay === d} aria-label={DAY_LABELS[d]} onClick={() => setChosenDay(d)}
+              className={`min-h-11 rounded-md text-sm font-semibold ${mobileDay === d ? 'bg-white text-slate-900 shadow-sm' : 'text-slate-600'}`}>
+              {d === 'MIERCOLES' ? 'Mié' : DAY_LABELS[d].slice(0, 1) + DAY_LABELS[d].slice(1, 3).toLowerCase()}
+            </button>
+          ))}
+        </div>
+      )}
+
       {/* VIEW 1: BY COURSE */}
       {viewMode === 'course' && activeCourse && (
         <>
@@ -1533,13 +1554,13 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse table-fixed min-w-[780px]">
+                  <table className={`w-full border-collapse table-fixed ${narrow ? '' : 'min-w-[780px]'}`}>
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
-                        <th className="w-24 px-3 py-2.5 text-[11px] font-mono font-semibold text-slate-600 text-center border-r border-slate-200">
+                        <th style={narrow ? { width: 72 } : undefined} className="w-24 px-3 py-2.5 text-[11px] font-mono font-semibold text-slate-600 text-center border-r border-slate-200">
                           HORA
                         </th>
-                        {state.config.activeDays.map((day) => (
+                        {shownDays.map((day) => (
                           <th
                             key={day}
                             className="px-3 py-2.5 text-xs font-bold text-slate-800 text-center border-r last:border-r-0 border-slate-200"
@@ -1566,7 +1587,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                 {slot.shift === 'tarde' ? 'Tarde' : 'Mañana'}
                               </div>
                             </td>
-                            {state.config.activeDays.map((day) => {
+                            {shownDays.map((day) => {
                               const rawItems = rawRoomSessions.filter(
                                 (s) => s.day === day && s.slotId === slot.id
                               );
@@ -1717,13 +1738,13 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                 </div>
 
                 <div className="overflow-x-auto">
-                  <table className="w-full border-collapse table-fixed min-w-[780px]">
+                  <table className={`w-full border-collapse table-fixed ${narrow ? '' : 'min-w-[780px]'}`}>
                     <thead>
                       <tr className="bg-slate-50 border-b border-slate-200">
-                        <th className="w-24 px-3 py-2.5 text-[11px] font-mono font-semibold text-slate-600 text-center border-r border-slate-200">
+                        <th style={narrow ? { width: 72 } : undefined} className="w-24 px-3 py-2.5 text-[11px] font-mono font-semibold text-slate-600 text-center border-r border-slate-200">
                           HORA
                         </th>
-                        {state.config.activeDays.map((day) => (
+                        {shownDays.map((day) => (
                           <th
                             key={day}
                             className="px-3 py-2.5 text-xs font-bold text-slate-800 text-center border-r last:border-r-0 border-slate-200"
@@ -1750,7 +1771,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                 {slot.shift === 'tarde' ? 'Tarde' : 'Mañana'}
                               </div>
                             </td>
-                            {state.config.activeDays.map((day) => {
+                            {shownDays.map((day) => {
                               const rawItems = rawProfSessions.filter(
                                 (s) => s.day === day && s.slotId === slot.id
                               );

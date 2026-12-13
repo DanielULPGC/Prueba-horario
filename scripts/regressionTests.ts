@@ -21,7 +21,7 @@ import { sessionInTeachingWeek } from '../src/engine/academicCalendar';
 import { excludeRooms } from '../src/engine/generationLimits';
 import { prepareGenericImport } from '../src/engine/importAdmission';
 import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
-import { dateTexts, formatRange, outdatedDates, syncDates } from '../src/engine/teachingDates';
+import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncDates, weekShort } from '../src/engine/teachingDates';
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
 
 interface TestResult {
@@ -777,6 +777,22 @@ runTest('Calendario: diez cursos siguientes sin fechas heredadas ni fallos .ics'
     for (const sem of ['S1', 'S2'] as const) for (const course of previous.courses) buildIcsCalendarContent(previous, sem, { type: 'course', id: course.id });
   }
   return '2027-2028 a 2036-2037';
+});
+
+runTest('Calendario: semana actual en distintos momentos del curso', () => {
+  const state = createSeedState();
+  const at = (iso: string) => courseMoment(state, new Date(`${iso}T00:00:00Z`));
+  assert.match(at('2026-09-01'), /empieza el 9 de septiembre de 2026/);
+  assert.match(at('2026-09-09'), /Esta semana: semana 1 del 1\.er semestre/);
+  assert.match(at('2026-10-12'), /semana 6 del 1\.er semestre, del 13 al 16 de octubre/);
+  assert.match(at('2026-12-13'), /La semana que viene: semana 15/);
+  assert.match(at('2026-12-21'), /Han terminado las 15 semanas/);
+  assert.match(at('2027-01-10'), /2\.º semestre empieza el 1 de febrero de 2027/);
+  assert.match(at('2027-03-24'), /no hay clase/);
+  assert.match(at('2027-06-15'), /curso 2026-2027 ha terminado/);
+  assert.match(nextHoliday(state, new Date('2026-12-13T00:00:00Z')), /2027/);
+  assert.equal(weekShort(state, 'S1', 4), '28 sep-2 oct');
+  return 'antes, durante, entre semestres y al final';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

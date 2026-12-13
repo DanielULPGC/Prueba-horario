@@ -4,6 +4,7 @@ import { BarChart3, CalendarClock, CalendarPlus, CalendarRange, CalendarDays, Ch
 import type { AppState, SemesterId } from '../types/schedule';
 import { CourseSelect } from './CourseSelect';
 import { BrandLogo } from './BrandLogo';
+import { courseMoment, nextHoliday, todayUtc } from '../engine/teachingDates';
 
 export type HomeTarget = 'conflicts' | 'data' | 'incidents' | 'reservations' | 'calendar' | 'pdf' | 'versions' | 'indicators';
 
@@ -52,6 +53,9 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
   const findings = useMemo(() => validateScheduleIndependently(state, semester).violations, [state, semester]);
   const overCapacity = findings.filter((v) => v.code.startsWith('CAPACITY')).length;
   const term = semester === 'S1' ? '1.er semestre' : '2.º semestre';
+  const today = todayUtc();
+  const moment = courseMoment(state, today);
+  const holiday = nextHoliday(state, today);
 
   return (
     <div className="max-w-5xl mx-auto space-y-5">
@@ -70,6 +74,13 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
             ))}
           </div>
         </div>
+
+        {moment && (
+          <p className="rounded-lg bg-slate-50 border border-slate-200 px-4 py-3 text-sm text-slate-800">
+            <strong className="text-slate-900">{moment}</strong>
+            {holiday && <span className="block text-slate-700">Próximo día sin clase. {holiday}</span>}
+          </p>
+        )}
 
         <form className="flex flex-col sm:flex-row sm:items-end gap-3" onSubmit={(e) => { e.preventDefault(); if (course) onOpenGroup(course); }}>
           <CourseSelect id="home-course" label="¿Qué horario quiere ver?" state={state} value={course} onChange={setCourse} placeholder="Elija titulación y grupo" />

@@ -2,6 +2,7 @@ import type {ReactNode} from 'react';
 import type {AppState,SemesterId} from '../types/schedule';
 import {decodeLedgers,encodeLedgers,ledgerErrors,ledgerStatus,semesterAnchor,SEMESTERS} from '../engine/weeklyLedger';
 import type {WeeklyStore} from '../store/useWeeklyLedgers';
+import {weekShort} from '../engine/teachingDates';
 
 export const field='w-full rounded-lg border border-slate-300 p-2 text-sm bg-white text-slate-900';
 export const button='rounded-lg border border-slate-300 bg-white px-3 py-2 text-xs font-medium text-slate-800 hover:bg-slate-50 disabled:opacity-40';
@@ -16,10 +17,14 @@ export function download(content:string,name:string,type='application/json'){
 export function Field({label,children}:{label:string;children:ReactNode}){
  return <label className="block text-xs font-medium text-slate-700">{label}<div className="mt-1">{children}</div></label>;
 }
-export function SemesterWeek({semester,onSemester,week,onWeek}:{semester:SemesterId;onSemester:(s:SemesterId)=>void;week:number;onWeek:(w:number)=>void}){
+/** Opciones de semana con sus días, según el calendario. */
+export function weekOptions(state:AppState,semester:SemesterId){
+ return WEEKS.map(w=>{const d=weekShort(state,semester,w);return <option key={w} value={w}>{d?`${w} · ${d}`:w}</option>;});
+}
+export function SemesterWeek({state,semester,onSemester,week,onWeek}:{state:AppState;semester:SemesterId;onSemester:(s:SemesterId)=>void;week:number;onWeek:(w:number)=>void}){
  return <>
   <Field label="Semestre"><select className={field} value={semester} onChange={e=>onSemester(e.target.value as SemesterId)}><option value="S1">Primero</option><option value="S2">Segundo</option></select></Field>
-  <Field label="Semana"><select className={field} value={week} onChange={e=>onWeek(Number(e.target.value))}>{WEEKS.map(w=><option key={w} value={w}>{w}</option>)}</select></Field>
+  <Field label="Semana"><select className={field} value={week} onChange={e=>onWeek(Number(e.target.value))}>{weekOptions(state,semester)}</select></Field>
  </>;
 }
 export function DataTable({label,headers,rows}:{label:string;headers:string[];rows:ReactNode[][]}){

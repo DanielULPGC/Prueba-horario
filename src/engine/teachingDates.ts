@@ -179,3 +179,63 @@ export function datedNotes(state:AppState):{where:string;text:string}[]{
  for(const s of state.sessions)visit(s,names.get(s.courseId)??'');
  return [...found].map(([text,where])=>({text,where:[...where].join(', ')}));
 }
+
+const SHORT=MONTHS.map(m=>m.slice(0,3));
+/** Primer y último día lectivo (lunes a viernes) de la semana n; null si no se puede saber. */
+export function weekDays(state:AppState,semester:SemesterId,n:number):{start:Date;end:Date}|null{
+ const cal=semesterCalendar(state,semester);if(!cal||!fitsAllWeeks(cal))return null;
+ const monday=cal.weekMonday(n).getTime();
+ const days=teachingDays(cal,new Date(monday),new Date(monday+4*DAY));
+ return days.length?{start:new Date(days[0]),end:new Date(days[days.length-1])}:null;
+}
+/** «del 21 al 25 de septiembre», o cadena vacía. */
+export function weekLong(state:AppState,semester:SemesterId,n:number):string{
+ const r=weekDays(state,semester,n);return r?formatRange(r.start,r.end):'';
+}
+/** «21-25 sep», para listas desplegables, o cadena vacía. */
+export function weekShort(state:AppState,semester:SemesterId,n:number):string{
+ const r=weekDays(state,semester,n);if(!r)return '';
+ const a=r.start.getUTCDate(),b=r.end.getUTCDate(),m=SHORT[r.end.getUTCMonth()];
+ return r.start.getUTCMonth()===r.end.getUTCMonth()?`${a}-${b} ${m}`:`${a} ${SHORT[r.start.getUTCMonth()]}-${b} ${m}`;
+}
+
+const long=(d:Date)=>`${d.getUTCDate()} de ${MONTHS[d.getUTCMonth()]} de ${d.getUTCFullYear()}`;
+const ORDINAL={S1:'1.er semestre',S2:'2.º semestre'} as const;
+
+/** En qué momento del curso cae una fecha (medianoche UTC del día local). Cadena vacía si no hay calendario. */
+export function courseMoment(state:AppState,today:Date):string{
+ const s1=semesterCalendar(state,'S1'),s2=semesterCalendar(state,'S2');
+ if(!s1||!s2)return '';
+ const t=today.getTime(),dow=today.getUTCDay(),weekend=dow===0||dow===6;
+ // En fin de semana se informa de la semana que empieza.
+ const monday=t+(dow===0?1:dow===6?2:1-dow)*DAY;
+ const lead=weekend?'La semana que viene':'Esta semana';
+ for(const [sem,cal] of [['S1',s1],['S2',s2]] as const){
+  if(t<cal.start.getTime()&&monday<cal.week1Monday.getTime())return `El ${ORDINAL[sem]} empieza el ${long(cal.start)}.`;
+  if(t>cal.end.getTime()||monday>cal.end.getTime())continue;
+  if(!fitsAllWeeks(cal))return '';
+  if(cal.isFullHolidayWeek(monday))return `${lead} no hay clase.`;
+  for(let n=1;n<=TEACHING_WEEKS;n++)if(cal.weekMonday(n).getTime()===monday)return `${lead}: semana ${n} del ${ORDINAL[sem]}, ${weekLong(state,sem,n)}.`;
+  return `Han terminado las ${TEACHING_WEEKS} semanas lectivas del ${ORDINAL[sem]}; el semestre acaba el ${long(cal.end)}.`;
+ }
+ return `El curso ${state.config.academicYear} ha terminado.`;
+}
+/** Próximo festivo o día sin clase desde la fecha indicada. */
+export function nextHoliday(state:AppState,today:Date):string{
+ const from=toIso(today);
+ const next=(state.config.nonTeachingPeriods??[]).filter(p=>p.endDate>=from).sort((a,b)=>a.startDate.localeCompare(b.startDate))[0];
+ if(!next)return '';
+ const a=fromIso(next.startDate),b=fromIso(next.endDate);
+ if(!a||!b)return '';
+ return `${next.label}: ${next.startDate===next.endDate?long(a):`del ${long(a)} al ${long(b)}`}.`;
+}
+/** Fecha local de hoy como medianoche UTC, que es como se comparan las fechas del calendario. */
+export const todayUtc=(now=new Date())=>new Date(Date.UTC(now.getFullYear(),now.getMonth(),now.getDate()));
+
+/** Semana lectiva en curso (o la que empieza, en fin de semana); 1 si no se está en ese semestre. */
+export function currentWeek(state:AppState,semester:SemesterId,today=todayUtc()):number{
+ const cal=semesterCalendar(state,semester);if(!cal||!fitsAllWeeks(cal))return 1;
+ const dow=today.getUTCDay(),monday=today.getTime()+(dow===0?1:dow===6?2:1-dow)*DAY;
+ for(let n=1;n<=TEACHING_WEEKS;n++)if(cal.weekMonday(n).getTime()===monday)return n;
+ return 1;
+}

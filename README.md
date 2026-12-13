@@ -24,6 +24,8 @@ En Inicio, **Preparar un curso nuevo** guarda el horario actual como versión, c
 
 En **Calendario** se indican el inicio y el fin de cada semestre y los festivos. Con eso se numeran las 15 semanas lectivas (una semana entera sin clase no cuenta), se calculan las fechas de los periodos y se genera el archivo .ics. Las notas libres que citan fechas no se recalculan: la pantalla las enumera para revisarlas a mano.
 
+El inicio indica la semana lectiva en curso y el próximo día sin clase; las semanas muestran sus fechas en Incidencias, Reservas e Indicadores. En el móvil, el Cuadrante enseña un día cada vez.
+
 La página carga tipografías desde Google Fonts.
 
 ## Desarrollo
