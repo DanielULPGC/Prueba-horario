@@ -1,20 +1,35 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://ai.google.dev/static/site-assets/images/share-ais-513315318.png" />
-</div>
+# Gestor Horario eDUC
 
-# Run and deploy your AI Studio app
+Aplicación web para preparar los horarios de las titulaciones de la Facultad de Ciencias de la Educación (ULPGC): generación de propuestas, control de solapamientos y aforos, incidencias y reservas, e intercambio con Excel.
 
-This contains everything you need to run your app locally.
+Publicada en <https://danielulpgc.github.io/Prueba-horario/>.
 
-View your app in AI Studio: https://ai.studio/apps/24982b8d-e601-4859-9e10-e3bae457871e
+> Las propuestas que genera son borradores. Deben revisarse antes de difundirlas.
 
-## Run Locally
+## Uso básico
 
-**Prerequisites:**  Node.js
+1. En **Inicio**, elija semestre y grupo y pulse **Ver horario**.
+2. Para modificarlo con Excel, vaya a **Excel y respaldo**: elija el grupo, descargue su cuadrante, edítelo y súbalo.
+3. Antes de difundir, revise **Conflictos** y genere el **Documento PDF**.
 
+## Dónde se guardan los datos
 
-1. Install dependencies:
-   `npm install`
-2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
-3. Run the app:
-   `npm run dev`
+Los datos se guardan en el navegador de cada equipo, no en un servidor. No se comparten entre equipos y pueden perderse si se borran los datos de navegación. Descargue copias de respaldo desde **Excel y respaldo**.
+
+La página carga tipografías desde Google Fonts.
+
+## Desarrollo
+
+Requiere Node 22 y Bun 1.4.4.
+
+```bash
+bun install --frozen-lockfile
+bun run dev      # servidor local en el puerto 3000
+bun run lint     # comprobación de tipos
+bun run test     # pruebas de regresión
+bun run build    # compilación en dist/
+```
+
+## Publicación
+
+Cada cambio en la rama `main` se comprueba, se compila y se publica en GitHub Pages mediante GitHub Actions.
