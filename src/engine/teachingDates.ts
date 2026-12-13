@@ -120,13 +120,21 @@ export function dateTexts(state:AppState):DateText[]{
  }
  return out;
 }
-/** Texto calculado, o null si no se puede evaluar. `matches`: el actual ya cubre los mismos días lectivos. */
+/** Días de la semana (1 = lunes) en que el grupo o el periodo tiene clase. */
+function classDays(state:AppState,item:DateText):number[]{
+ const cfg=state.courses.find(c=>c.id===item.courseId)?.semesters[item.semester];
+ const days=(item.periodId?cfg?.weekPeriods?.find(p=>p.id===item.periodId)?.days:undefined)??cfg?.days??[];
+ return days.map(d=>['LUNES','MARTES','MIERCOLES','JUEVES','VIERNES'].indexOf(d)+1).filter(Boolean);
+}
+/** Texto calculado, o null si no se puede evaluar. `matches`: el actual ya cubre los mismos días de clase. */
 export function computedText(state:AppState,item:DateText):{text:string;matches:boolean}|null{
  const cal=semesterCalendar(state,item.semester),base=baseYearOf(state.config.academicYear);
  if(!cal||base===null)return null;
  const range=weeksRange(cal,item.weeks[0],item.weeks[1]);if(!range)return null;
  const current=parseLoose(item.text,base,item.semester);
- const matches=!!current&&teachingDays(cal,current.start,current.end).join()===teachingDays(cal,range.start,range.end).join();
+ const days=classDays(state,item);
+ const inClass=(a:Date,b:Date)=>teachingDays(cal,a,b).filter(t=>!days.length||days.includes(new Date(t).getUTCDay())).join();
+ const matches=!!current&&inClass(current.start,current.end)===inClass(range.start,range.end);
  let text=formatRange(range.start,range.end);
  if(/^\s*\(?D/.test(item.text))text='D'+text.slice(1);
  if(item.text.trim().startsWith('('))text=`(${text})`;

@@ -712,11 +712,12 @@ runTest('Excel: cuadrante semanal de ida y vuelta', () => {
 runTest('Calendario: fechas de periodos derivadas de las semanas', () => {
   const state = createSeedState();
   assert.equal(dateTexts(state).length, 72);
-  // Los datos iniciales traen seis textos que difieren del cálculo; se avisa, no se cambian solos.
-  assert.equal(outdatedDates(state).length, 6);
+  // Solo difieren las semanas 7-10 de 2.º del doble grado; se avisa, no se cambian solas.
+  // 4.º de Primaria no tiene clase los viernes: «hasta el 1 de abril» (jueves) es correcto.
+  assert.deepEqual(outdatedDates(state).map((o) => `${o.courseId} ${o.semester} ${o.weeks.join('-')}`), ['course-dg-2g1 S1 7-10', 'course-dg-2g2 S1 7-10']);
   const fixed = syncDates(state, state, 'outdated');
   assert.equal(outdatedDates(fixed).length, 0);
-  return '72 textos; 6 difieren en los datos iniciales';
+  return '72 textos; 2 difieren en los datos iniciales';
 });
 
 runTest('Calendario: diez cursos siguientes sin fechas heredadas ni fallos .ics', () => {
