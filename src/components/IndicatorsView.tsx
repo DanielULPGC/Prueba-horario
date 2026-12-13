@@ -20,7 +20,7 @@ export function IndicatorsView({state,semester,onSemester,ledger,versions}:{stat
    {result.error&&<p role="alert" className="text-sm text-red-700">No se pudieron calcular: {result.error}</p>}
    {r&&<div className="grid grid-cols-2 gap-2 lg:grid-cols-3">{[
     ['Ofertas con sesiones',`${r.coverage.scheduledOffers} de ${r.coverage.offers}`,'Presencia en el horario, no completitud'],
-    ['Ofertas sin docente',num(r.coverage.offers-r.coverage.assignedOffers),'Según el titular registrado'],
+    ['Ofertas sin docente',num(r.coverage.offers-r.coverage.assignedOffers),'Sin titular ni equipo docente'],
     ['Sesiones sin docente',num(r.coverage.records-r.coverage.assignedRecords),'Del semestre'],
     ['Incidencias detectadas',num(r.issueCount),'Una clase puede tener varias'],
     ['Ocupación de aulas',percent(r.occupancy.occupiedMinutes,r.occupancy.availableMinutes),`Semana ${r.week}, sobre las franjas configuradas`],

@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { createGenerationDraft, draftCanApply } from '../src/engine/generationDraft';
 import { migrateToV6 } from '../src/store/migrateV6';
+import { previewTeacherImport, parseTeacherCsv, teamTemplateRows } from '../src/engine/teacherImport';
 import { validateState } from '../src/engine/stateValidation';
 import {
   STORAGE_SCHEMA_VERSION,
@@ -792,6 +793,36 @@ runTest('Datos guardados antiguos: se actualizan sin perder cambios propios', ()
   assert.equal(next.rooms.find((r) => r.id === 'room-a15')!.capacity, 80, 'Aforo escrito por la persona conservado');
   assert.ok(next.config.nonTeachingPeriods?.some((h) => h.id === 'nt-s1-difuntos'));
   return 'correcto';
+});
+
+runTest('Profesorado: toda asignatura admite docente y la plantilla vacia no cambia nada', () => {
+  const s = createSeedState();
+  const failed = s.subjects.filter((o) => {
+    const p = previewTeacherImport(s, [{ name: 'a', rows: [['oferta_id', 'docente'], [o.id, 'Ana P\u00e9rez']] }]);
+    return p.errors.length > 0 || p.candidate === s;
+  });
+  assert.deepEqual(failed.map((o) => o.id), []);
+  const empty = previewTeacherImport(s, [{ name: 't', rows: teamTemplateRows(s) }]);
+  assert.match(empty.errors[0], /ningún nombre/);
+  assert.equal(empty.candidate, s);
+  return `${s.subjects.length} asignaturas`;
+});
+
+runTest('Equipos docentes: varias personas, filas erroneas aparte y sin sustituir', () => {
+  const s = createSeedState();
+  const offer = s.subjects.find((o) => !o.sharedOfferKey && s.sessions.some((x) => x.subjectId === o.id))!;
+  const first = previewTeacherImport(s, [{ name: 'f', rows: parseTeacherCsv(`oferta_id,docente,rol\n${offer.id},Luis Gil / Ana Ruiz,\n${offer.id},Eva Sol,Coordinadora\nno-existe,Otro,`) }]);
+  assert.equal(first.errors.length, 1);
+  const team = first.candidate.subjects.find((o) => o.id === offer.id)!.teamIds!;
+  assert.deepEqual(team.map((id) => first.candidate.professors.find((p) => p.id === id)!.name), ['Eva Sol', 'Luis Gil', 'Ana Ruiz']);
+  assert.ok(first.candidate.sessions.filter((x) => x.subjectId === offer.id).every((x) => !x.professorId), 'No se atribuyen sesiones sin indicarlo');
+  assert.ok(validateState(first.candidate).valid);
+  const again = previewTeacherImport(first.candidate, [{ name: 't', rows: teamTemplateRows(first.candidate) }]);
+  assert.equal(again.candidate, first.candidate, 'Reimportar la plantilla no duplica');
+  const assigned = first.candidate.sessions.map((x) => (x.subjectId === offer.id ? { ...x, professorId: team[1] } : x));
+  const mismatches = detectConflicts({ ...first.candidate, sessions: assigned }, offer.semesterId).filter((c) => c.type === 'professor_subject_mismatch');
+  assert.equal(mismatches.length, 0);
+  return 'equipo de 3';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

@@ -1,3 +1,4 @@
+import { teamOf } from '../engine/teachingTeam';
 import React, { useMemo, useState } from 'react';
 import {
   Edit2,
@@ -1418,7 +1419,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 ) : (
                   filteredSubjects.map((sub) => {
                     const crs = courseMap.get(sub.courseId);
-                    const prof = profMap.get(sub.professorId);
+                    const team = teamOf(sub);
                     const pal = SUBJECT_COLORS[sub.color];
                     const reqCount = sub.hasDesdoble
                       ? (sub.granGrupoSessions ?? 1) + (sub.desdobladoSessions ?? 2)
@@ -1444,7 +1445,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           <span className="font-mono">{sub.semesterId}</span>
                         </td>
                         <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
-                          {prof?.name ?? <span className="text-slate-500">Sin asignar</span>}
+                          {team.length ? team.map((id) => profMap.get(id)?.name ?? id).join(' / ') : <span className="text-slate-500">Sin asignar</span>}
                         </td>
                         <td className="px-4 py-3 text-slate-600">
                           {[
@@ -1584,7 +1585,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">Docente</label>
+                    <label className="block text-xs font-medium text-slate-700 mb-1">Docente responsable</label>
                     <select
                       aria-label="Docente"
                       value={editingSubject.professorId}
@@ -1609,6 +1610,38 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                         })}
                     </select>
                   </div>
+                  <fieldset className="sm:col-span-2 border border-slate-200 rounded-lg p-3">
+                    <legend className="text-xs font-medium text-slate-700 px-1">Equipo docente</legend>
+                    <ul className="flex flex-wrap gap-2 mb-2">
+                      {(editingSubject.teamIds ?? []).filter((id) => id !== editingSubject.professorId).map((id) => (
+                        <li key={id} className="inline-flex items-center gap-1 bg-slate-100 rounded-full pl-3 pr-1 py-0.5 text-xs">
+                          {state.professors.find((p) => p.id === id)?.name ?? id}
+                          <button
+                            type="button"
+                            aria-label={`Quitar del equipo a ${state.professors.find((p) => p.id === id)?.name ?? id}`}
+                            className="w-6 h-6 rounded-full hover:bg-slate-200"
+                            onClick={() => setEditingSubject({ ...editingSubject, teamIds: (editingSubject.teamIds ?? []).filter((x) => x !== id) })}
+                          >
+                            ×
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                    <select
+                      aria-label="Añadir docente al equipo"
+                      value=""
+                      onChange={(e) => {
+                        if (e.target.value) setEditingSubject({ ...editingSubject, teamIds: [...new Set([...(editingSubject.teamIds ?? []), e.target.value])] });
+                      }}
+                      className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
+                    >
+                      <option value="">{state.professors.length ? 'Añadir docente al equipo…' : 'Primero registre docentes en Profesorado'}</option>
+                      {[...state.professors]
+                        .filter((p) => p.id !== editingSubject.professorId && !(editingSubject.teamIds ?? []).includes(p.id))
+                        .sort((a, b) => a.name.localeCompare(b.name, 'es'))
+                        .map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                    </select>
+                  </fieldset>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
                       Tipo de aula requerida
@@ -1800,9 +1833,12 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   type="button"
                   onClick={() => {
                     if (!editingSubject.name.trim()) return;
+                    const members = [...new Set([editingSubject.professorId, ...(editingSubject.teamIds ?? [])].filter(Boolean))];
                     onUpsertSubject({
                       ...editingSubject,
                       name: editingSubject.name.trim(),
+                      // Solo hay equipo con dos o más personas, o si ninguna figura como responsable.
+                      teamIds: members.length > 1 || (members.length === 1 && !editingSubject.professorId) ? members : undefined,
                     });
                     setEditingSubject(null);
                   }}
@@ -2246,7 +2282,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 Asignaturas asignadas en la facultad
               </h3>
               {(() => {
-                const subs = state.subjects.filter((s) => s.professorId === activeProf.id);
+                const subs = state.subjects.filter((s) => teamOf(s).includes(activeProf.id));
                 if (subs.length === 0) {
                   return (
                     <p className="text-xs text-slate-500">

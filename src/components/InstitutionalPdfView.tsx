@@ -1,3 +1,4 @@
+import {sessionInvolves,teacherLabel,teamOf} from '../engine/teachingTeam';
 import {assessPublication} from '../engine/publicationPolicy';
 import {validateScheduleIndependently} from '../engine/independentValidator';
 import React, { useMemo, useState } from 'react';
@@ -97,7 +98,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
   );
 
   const professorsToPrint = useMemo(() => {
-    const activeIds = new Set(entitySemesterSessions.map((s) => s.professorId).filter(Boolean));
+    const activeIds = new Set(entitySemesterSessions.flatMap((s) => (s.professorId ? [s.professorId] : teamOf(subjectMap.get(s.subjectId)))));
     const list = state.professors.filter((p) => activeIds.has(p.id));
     if (selectedProfFilter !== 'all') {
       return state.professors.filter((p) => p.id === selectedProfFilter);
@@ -322,7 +323,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                     const ses = cellSes[0];
                     const sub = subjectMap.get(ses.subjectId);
                     const pal = sub ? SUBJECT_COLORS[sub.color] : SUBJECT_COLORS.pearl;
-                    const curProf = profMap.get(ses.professorId);
+                    const curProf = teacherLabel(ses, subjectMap.get(ses.subjectId), profMap);
 
                     return (
                       <td
@@ -340,7 +341,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                         </div>
                         {showProfessors && curProf && (
                           <div className="text-[8.5px] mt-0.5 opacity-80 font-normal normal-case">
-                            {curProf.name}
+                            {curProf}
                           </div>
                         )}
                       </td>
@@ -356,7 +357,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                         {cellSes.map((ses) => {
                           const sub = subjectMap.get(ses.subjectId);
                           const itemPal = sub ? SUBJECT_COLORS[sub.color] : SUBJECT_COLORS.pearl;
-                          const curProf = profMap.get(ses.professorId);
+                          const curProf = teacherLabel(ses, subjectMap.get(ses.subjectId), profMap);
                           return (
                             <div
                               key={ses.id}
@@ -373,7 +374,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                               </div>
                               {showProfessors && curProf && (
                                 <div className="text-[8px] mt-0.5 opacity-80 font-normal normal-case">
-                                  {curProf.name}
+                                  {curProf}
                                 </div>
                               )}
                             </div>
@@ -547,7 +548,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                   Todos los docentes con clase en {entitySemester} (
                   {
                     state.professors.filter((p) =>
-                      entitySemesterSessions.some((s) => s.professorId === p.id)
+                      entitySemesterSessions.some((s) => sessionInvolves(s, subjectMap.get(s.subjectId), p.id))
                     ).length
                   }
                   )
@@ -884,7 +885,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
           ) : (
             professorsToPrint.map((prof) => {
               const sem = state.config.semesters[entitySemester];
-              const profRaw = entitySemesterSessions.filter((s) => s.professorId === prof.id);
+              const profRaw = entitySemesterSessions.filter((s) => sessionInvolves(s, subjectMap.get(s.subjectId), prof.id));
               const profDedup = deduplicateSharedSessions(profRaw);
               const profHoursMap = getProfessorSemesterHoursMap(state, entitySemester);
               const usedHours = profHoursMap.get(prof.id) ?? 0;
@@ -1094,7 +1095,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                                       const pal = sub
                                         ? SUBJECT_COLORS[sub.color]
                                         : SUBJECT_COLORS.pearl;
-                                      const prof = profMap.get(ses.professorId);
+                                      const prof = teacherLabel(ses, sub, profMap);
                                       const grpLabel = getParticipatingGroupLabel(
                                         ses,
                                         entitySemesterSessions
@@ -1113,7 +1114,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                                             {grpLabel}
                                           </div>
                                           <div className="text-[8px] opacity-85 mt-0.5">
-                                            {prof?.name ?? 'Docente por asignar'}
+                                            {prof || 'Docente por asignar'}
                                             {periodNote ? ` · ${periodNote}` : ''}
                                           </div>
                                         </div>

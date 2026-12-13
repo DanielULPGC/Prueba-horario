@@ -1,3 +1,4 @@
+import {sessionInvolves,teacherLabel,teamOf} from '../engine/teachingTeam';
 import {sessionTeachingRange} from '../engine/academicCalendar';
 import { resolveUlpgcSubjectCode } from '../data/ulpgcSubjectCodes';
 import {assessPublication} from '../engine/publicationPolicy';
@@ -180,6 +181,7 @@ export function buildFullExcelWorkbook(state: AppState) {
       'Clave_Compartida',
       'Aula_Preferente',
       'Aula_Desdoble',
+      'Equipo_Docente',
     ]),
     ...state.subjects.map((sub) => {
       const deg = degMap.get(sub.degreeId);
@@ -206,6 +208,7 @@ export function buildFullExcelWorkbook(state: AppState) {
         strCell(sub.sharedOfferKey ?? ''),
         strCell(prefRm?.name ?? ''),
         strCell(desdRm?.name ?? ''),
+        strCell((sub.teamIds??[]).map((id)=>profMap.get(id)?.name??id).join(' / ')),
       ];
     }),
   ];
@@ -359,7 +362,7 @@ export function buildImportTemplateWorkbook(){
   const sheets=[
     ['Aulas',['Nombre','Edificio','Tipo','Capacidad']],
     ['Docentes',['Nombre','Departamento','Horas_Max']],
-    ['Asignaturas',['Curso','Semestre','Codigo_Asignatura','Asignatura','Color','Bloques_Semana','Tipo_Aula','Docente','Optativa','Desdoble','Gran_Grupo','Desdoblado']],
+    ['Asignaturas',['Curso','Semestre','Codigo_Asignatura','Asignatura','Color','Bloques_Semana','Tipo_Aula','Docente','Optativa','Desdoble','Gran_Grupo','Desdoblado','Equipo_Docente']],
     ['Horarios',['Curso','Semestre','Asignatura','Codigo_Asignatura','Dia','Franja','Aula','Docente','Modalidad','Tramo_ID','Aula_Paralela','Bloqueado']],
   ] as const;
   return sheets.map(([sheet,headers])=>({sheet,data:[makeHeaderRow([...headers])],columns:headers.map(h=>({width:Math.max(14,h.length+4)}))}));
@@ -501,7 +504,7 @@ export function parseSpreadsheetSheets(fileName:string,sheets:{sheet:string;data
     const fields:Record<typeof tables[number]['kind'],string>={
       rooms:'id nombre aula room espacio edificio building centro tipo type capacidad aforo capacity',
       professors:'id nombre docente profesor profesora teacher departamento area department horasmax maxhoras horas',
-      subjects:'id curso grupo course semestre cuatrimestre sem asignatura materia nombre subject codigoasignatura codigo cod code docente profesor profesora teacher desdoble tipoaula tipo bloquessemana bloques sesiones color optativa electiva mencion mention aulapreferente preferredroom auladesdoble desdobladoroom clavecompartida sharedofferkey compartida grangrupo desdoblado',
+      subjects:'id curso grupo course semestre cuatrimestre sem asignatura materia nombre subject codigoasignatura codigo cod code docente profesor profesora teacher desdoble tipoaula tipo bloquessemana bloques sesiones color optativa electiva mencion mention aulapreferente preferredroom auladesdoble desdobladoroom clavecompartida sharedofferkey compartida grangrupo desdoblado equipodocente',
       sessions:'curso grupo course semestre cuatrimestre periodo sem asignatura materia subject codigoasignatura codigo cod code dia day diasemana franja hora horario tramo slot horas aula espacio room clase docente profesor profesora teacher tramoid periodid tramosemanas clavecompartida sharedofferkey compartida aulaparalela parallelroomid fijado bloqueado locked modalidad tipo',
     };
     const unsupported=h.filter(x=>!fields[k!].split(' ').includes(x));
@@ -526,11 +529,12 @@ export function parseSpreadsheetSheets(fileName:string,sheets:{sheet:string;data
     const old=offer(c.id,sem,n,code),id=get(r,'id');once(JSON.stringify(['oferta',c.id,sem,normalizeStr(n)]));
     if(old)fail(`Oferta existente: edite su ficha sin sobrescribir evidencias (${n})`);
     const teacher=get(r,'docente','profesor','profesora','teacher'),pr=teacher?(prof(teacher)??fail(`Docente no reconocido: ${teacher}`)):undefined;
+    const team=[...new Set(get(r,'equipodocente').split('/').map(x=>x.trim()).filter(Boolean).map(x=>(prof(x)??fail(`Docente no reconocido: ${x}`)).id))];
     const des=yesno(required(get(r,'desdoble'),'desdoble'),'desdoble');
     const preferred=get(r,'aulapreferente','preferredroom'),split=get(r,'auladesdoble','desdobladoroom');
     const color=get(r,'color');if(color&&!Object.keys(SUBJECT_COLORS).includes(color))fail('Color no reconocido');
     if(get(r,'clavecompartida','sharedofferkey','compartida'))fail('Configure vínculos compartidos mediante revisión académica');
-    subjects.push({id:id||newId('sub',subjects.length),degreeId:c.degreeId,courseId:c.id,semesterId:sem,name:n,code:required(code,'código de asignatura'),color:(color||AUTO_COLORS[subjects.length%AUTO_COLORS.length]) as SubjectColorKey,sessionsPerWeek:number(get(r,'bloquessemana','bloques','sesiones'),'bloques'),requiredRoomType:type(get(r,'tipoaula','tipo')),professorId:pr?.id??'',isElective:yesno(required(get(r,'optativa','electiva'),'optativa'),'optativa'),hasDesdoble:des,isMention:get(r,'mencion','mention')?yesno(get(r,'mencion','mention'),'mención'):undefined,preferredRoomId:preferred?(room(preferred)??fail('Aula preferente desconocida')).id:undefined,desdobladoRoomId:split?(room(split)??fail('Aula de desdoblamiento desconocida')).id:undefined,granGrupoSessions:des?number(get(r,'grangrupo'),'gran grupo'):undefined,desdobladoSessions:des?number(get(r,'desdoblado'),'desdoblado'):undefined});
+    subjects.push({...(team.length?{teamIds:team}:{}),id:id||newId('sub',subjects.length),degreeId:c.degreeId,courseId:c.id,semesterId:sem,name:n,code:required(code,'código de asignatura'),color:(color||AUTO_COLORS[subjects.length%AUTO_COLORS.length]) as SubjectColorKey,sessionsPerWeek:number(get(r,'bloquessemana','bloques','sesiones'),'bloques'),requiredRoomType:type(get(r,'tipoaula','tipo')),professorId:pr?.id??'',isElective:yesno(required(get(r,'optativa','electiva'),'optativa'),'optativa'),hasDesdoble:des,isMention:get(r,'mencion','mention')?yesno(get(r,'mencion','mention'),'mención'):undefined,preferredRoomId:preferred?(room(preferred)??fail('Aula preferente desconocida')).id:undefined,desdobladoRoomId:split?(room(split)??fail('Aula de desdoblamiento desconocida')).id:undefined,granGrupoSessions:des?number(get(r,'grangrupo'),'gran grupo'):undefined,desdobladoSessions:des?number(get(r,'desdoblado'),'desdoblado'):undefined});
   }
   const addSession=(r:Record<string,string>)=>{
     const n=required(get(r,'asignatura','materia','subject'),'asignatura'),c=course(get(r,'curso','grupo','course')),sem=semester(get(r,'semestre','cuatrimestre','periodo','sem'));
@@ -766,7 +770,7 @@ export function buildIcsCalendarContent(
 
   const rawFiltered = state.sessions.filter((s) => {
     if (s.semesterId !== semesterId) return false;
-    return filter.type === 'course' ? s.courseId === filter.id : s.professorId === filter.id;
+    return filter.type === 'course' ? s.courseId === filter.id : sessionInvolves(s, subMap.get(s.subjectId), filter.id);
   });
 
   if(filter.type==='course'?!courseMap.has(filter.id):!profMap.has(filter.id))throw new Error('Destino del calendario inexistente');
@@ -828,7 +832,7 @@ export function buildIcsCalendarContent(
     const desc = [
       sub.code ? `Código ULPGC: ${sub.code}` : '',
       sharedGroupsLabel ? `Grupo(s): ${sharedGroupsLabel}${filter.type==='professor'&&ses.sharedOfferKey?' (ofertas asociadas; la participación puede variar por fecha)':''}` : '',
-      pr ? `Docente: ${pr.name}` : '',
+      pr ? `Docente: ${pr.name}` : teamOf(sub).length ? `Equipo docente: ${teacherLabel(ses, sub, profMap)}` : '',
       `Semestre: ${state.config.semesters[semesterId].name} (Semanas ${startWeek}-${endWeek})`,
       'BORRADOR SIN APROBACIÓN INSTITUCIONAL',
     ]

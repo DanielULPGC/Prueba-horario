@@ -11,7 +11,7 @@ export function teacherProfile(state:AppState,semester:SemesterId,id:string){
  const weeks=Array.from({length:15},(_,i)=>{const week=i+1,blocks=new Map<string,{day:ScheduledSession['day'];start:number;end:number;roomId:string;building:string;ids:string[];availability:string}>();
   for(const s of rows){const r=range(state,s);if(!r||week<r[0]||week>r[1])continue;const t=state.config.timeSlots.find(t=>t.id===s.slotId)!,room=state.rooms.find(r=>r.id===s.roomId)!;const start=Math.round(t.startHour*60),end=Math.round(t.endHour*60);
    const shared=s.sharedOfferKey&&state.subjects.find(x=>x.id===s.subjectId)?.sharedOfferKey===s.sharedOfferKey;
-   const k=JSON.stringify([s.day,start,end,s.roomId,s.kind,shared?['shared',s.sharedOfferKey]:['session',s.id]]);
+   const k=JSON.stringify([s.day,start,end,s.roomId,shared&&s.kind!=='normal'?'compartida':s.kind,shared?['shared',s.sharedOfferKey]:['session',s.id]]);
    const prohibited=state.config.timeSlots.some(x=>teacher.availability[`${s.day}__${x.id}`]==='no_disponible'&&start<x.endHour*60&&x.startHour*60<end);
    const availability=prohibited?'no_disponible':teacher.availability[`${s.day}__${s.slotId}`]??'no_declarada';
    const b=blocks.get(k);if(b){b.ids.push(s.id);if(availability==='no_disponible'||b.availability!=='no_disponible'&&availability!==b.availability)b.availability=availability==='no_disponible'?'no_disponible':'no_declarada';}else blocks.set(k,{day:s.day,start,end,roomId:s.roomId,building:room.building,ids:[s.id],availability});
@@ -30,7 +30,7 @@ export function prepareTeacherAssignment(state:AppState,offerId:string,teacherId
  try{valid(state);const sub=state.subjects.find(s=>s.id===offerId);if(!sub||!state.professors.some(t=>t.id===teacherId))throw Error('Oferta o docente inexistente.');
   const offers=state.subjects.filter(s=>s.id===sub.id||Boolean(sub.sharedOfferKey&&s.sharedOfferKey===sub.sharedOfferKey&&s.semesterId===sub.semesterId)),ids=new Set(offers.map(s=>s.id));const rows=state.sessions.filter(s=>ids.has(s.subjectId));p.offerIds=[...ids];p.sessionIds=rows.map(s=>s.id);
   if(rows.some(s=>s.locked&&s.professorId!==teacherId))throw Error('Existe una sesión fijada: no se modifica su docente.');
-  if(rows.some(s=>!range(state,s)||s.sharedOfferKey!==state.subjects.find(x=>x.id===s.subjectId)?.sharedOfferKey))throw Error('Periodo o vinculación de sesión no identificable.');
+  if(rows.some(s=>!range(state,s)||Boolean(s.sharedOfferKey)&&s.sharedOfferKey!==state.subjects.find(x=>x.id===s.subjectId)?.sharedOfferKey))throw Error('Periodo o vinculación de sesión no identificable.');
   if(offers.every(s=>s.professorId===teacherId)&&rows.every(s=>s.professorId===teacherId))throw Error('La asignación ya existe.');
   const candidate={...state,subjects:state.subjects.map(s=>ids.has(s.id)?{...s,professorId:teacherId}:s),sessions:state.sessions.map(s=>ids.has(s.subjectId)&&s.professorId!==teacherId?{...s,professorId:teacherId}:s)};valid(candidate);
   const profile=teacherProfile(candidate,sub.semesterId,teacherId);if(profile.uncertain.length)throw Error('El docente tiene registros con periodo incierto.');

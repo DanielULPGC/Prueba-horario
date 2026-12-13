@@ -1,3 +1,4 @@
+import { teamOf } from '../engine/teachingTeam';
 import {applyGenericImportIfCurrent} from '../engine/importAdmission';
 import type {ParsedImportPreview} from '../utils/excelCsv';
 import {createScenario, decodeScenarios, scenarioCandidate, guardedWrite} from '../engine/scenarios';
@@ -530,9 +531,13 @@ export function useScheduleStore() {
       commit((prev) => ({
         ...prev,
         professors: prev.professors.filter((p) => p.id !== professorId),
-        subjects: prev.subjects.map((s) =>
-          s.professorId === professorId ? { ...s, professorId: '' } : s
-        ),
+        subjects: prev.subjects.map((s) => {
+          if (!teamOf(s).includes(professorId)) return s;
+          const next = { ...s, professorId: s.professorId === professorId ? '' : s.professorId };
+          if (s.teamIds) next.teamIds = s.teamIds.filter((id) => id !== professorId);
+          if (s.professorByKind) next.professorByKind = Object.fromEntries(Object.entries(s.professorByKind).filter(([, id]) => id !== professorId));
+          return next;
+        }),
         sessions: prev.sessions.map((ses) =>
           ses.professorId === professorId ? { ...ses, professorId: '' } : ses
         ),
@@ -549,16 +554,18 @@ export function useScheduleStore() {
         const sharedKey = subject.sharedOfferKey ?? existing?.sharedOfferKey;
         const profChanged = existing && existing.professorId !== subject.professorId;
 
+        const teamChanged = existing && JSON.stringify(existing.teamIds ?? []) !== JSON.stringify(subject.teamIds ?? []);
+
         const nextSubjects = existing
           ? prev.subjects.map((s) => {
               if (s.id === subject.id) return subject;
               if (
-                profChanged &&
+                (profChanged || teamChanged) &&
                 sharedKey &&
                 s.sharedOfferKey === sharedKey &&
                 s.semesterId === subject.semesterId
               ) {
-                return { ...s, professorId: subject.professorId };
+                return { ...s, professorId: subject.professorId, teamIds: subject.teamIds };
               }
               return s;
             })
@@ -566,8 +573,11 @@ export function useScheduleStore() {
 
         const nextSessions = existing
           ? prev.sessions.map((ses) => {
+              // Solo se reasigna si cambia el responsable: guardar otros datos no borra el reparto del equipo.
               if (ses.subjectId === subject.id) {
-                return { ...ses, professorId: subject.professorId };
+                return profChanged && !subject.professorByKind?.[ses.kind]
+                  ? { ...ses, professorId: subject.professorId }
+                  : ses;
               }
               if (
                 profChanged &&

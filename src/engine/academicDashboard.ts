@@ -1,3 +1,4 @@
+import {teamOf} from './teachingTeam';
 import type {AppState,SemesterId,ScheduledSession,Subject} from '../types/schedule';
 import {validateState} from './stateValidation';
 import {validateScheduleIndependently} from './independentValidator';
@@ -13,7 +14,7 @@ export function academicDashboard(st:AppState,semester:SemesterId,week:number,le
  const check=validateState(st);if(!check.valid)throw new Error(check.error);
  const rows=st.sessions.filter(s=>s.semesterId===semester),offers=st.subjects.filter(s=>s.semesterId===semester);
  const withSessions=new Set(rows.map(s=>s.subjectId)),teacherIds=new Set(st.professors.map(p=>p.id));
- const counts=(ss:ScheduledSession[],oo:Subject[])=>({records:ss.length,offers:oo.length,scheduledOffers:oo.filter(o=>withSessions.has(o.id)).length,assignedOffers:oo.filter(o=>teacherIds.has(o.professorId)).length,assignedRecords:ss.filter(s=>teacherIds.has(s.professorId)).length});
+ const counts=(ss:ScheduledSession[],oo:Subject[])=>({records:ss.length,offers:oo.length,scheduledOffers:oo.filter(o=>withSessions.has(o.id)).length,assignedOffers:oo.filter(o=>teamOf(o).some(id=>teacherIds.has(id))).length,assignedRecords:ss.filter(s=>teacherIds.has(s.professorId)||!s.professorId&&teamOf(st.subjects.find(o=>o.id===s.subjectId)).some(id=>teacherIds.has(id))).length});
  const valid=validateScheduleIndependently(st,semester),quality=weeklyQuality(st,semester),occupancy=roomOccupancy(st,semester,week);
  const byCode=new Map<string,number>();for(const v of valid.violations)byCode.set(v.code,(byCode.get(v.code)??0)+1);
  const issues=[...byCode].map(([code,count])=>({code,count})).sort((a,b)=>b.count-a.count||a.code.localeCompare(b.code));

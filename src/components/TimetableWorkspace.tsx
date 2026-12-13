@@ -1,3 +1,4 @@
+import { sessionInvolves, teacherLabel } from '../engine/teachingTeam';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
@@ -796,7 +797,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                 const palette = sub
                                   ? SUBJECT_COLORS[sub.color]
                                   : SUBJECT_COLORS.pearl;
-                                const prof = profMap.get(ses.professorId);
+                                const prof = teacherLabel(ses, sub, profMap);
                                 const room = roomMap.get(ses.roomId);
                                 const cellConflicts = sessionConflictMap.get(ses.id) ?? [];
                                 const hasError = cellConflicts.some((c) => c.severity === 'error');
@@ -921,7 +922,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                     {(prof || (isNonDefaultRoom && room && !roomAlreadyInNote)) && (
                                       <div className="text-[10px] opacity-80 truncate pt-0.5">
                                         {[
-                                          prof?.name,
+                                          prof,
                                           isNonDefaultRoom && room && !roomAlreadyInNote
                                             ? room.shortName
                                             : null,
@@ -1604,7 +1605,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                     <div className="space-y-1.5 h-full">
                                       {items.map((ses) => {
                                         const sub = subjectMap.get(ses.subjectId);
-                                        const prof = profMap.get(ses.professorId);
+                                        const prof = teacherLabel(ses, sub, profMap);
                                         const palette = sub
                                           ? SUBJECT_COLORS[sub.color]
                                           : SUBJECT_COLORS.pearl;
@@ -1660,7 +1661,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                             </div>
                                             {prof && (
                                               <div className="text-[10px] opacity-75 mt-1 truncate">
-                                                {prof.name}
+                                                {prof}
                                               </div>
                                             )}
                                           </button>
@@ -1704,7 +1705,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
               );
             }
             const rawProfSessions = state.sessions.filter(
-              (s) => s.semesterId === semesterId && s.professorId === selectedProfessorId
+              (s) => s.semesterId === semesterId && sessionInvolves(s, subjectMap.get(s.subjectId), selectedProfessorId)
             );
             const totalHours = profHoursMap.get(selectedProfessorId) ?? 0;
             const isOverloaded = Boolean(prof && totalHours > prof.maxWeeklyHours);

@@ -555,7 +555,7 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
         title: 'Docente no encontrado en catálogo',
         detail: `${sub?.name ?? 'Asignatura'} (${course?.fullTitle ?? ''}) el ${DAY_LABELS[ses.day]} ${ses.slotId} referencia a un docente que ya no existe en el catálogo.`,
       });
-    } else if (!ses.professorId && sub && Boolean(expectedProfessor)) {
+    } else if (!ses.professorId && sub && Boolean(expectedProfessor) && !((sub.teamIds?.length??0)>1 && !sub.professorByKind?.[ses.kind])) {
       const titular = profMap.get(expectedProfessor!);
       conflicts.push({
         id: `prof-unassigned-${ses.id}`,
@@ -570,7 +570,7 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
         title: 'Bloque sin docente asignado',
         detail: `${sub.name} (${course?.fullTitle ?? ''}) el ${DAY_LABELS[ses.day]} ${ses.slotId} no tiene docente asignado, aunque la asignatura tiene titular (${titular?.name ?? expectedProfessor}).`,
       });
-    } else if (prof && sub && expectedProfessor && ses.professorId !== expectedProfessor) {
+    } else if (prof && sub && expectedProfessor && ses.professorId !== expectedProfessor && !(sub.teamIds??[]).includes(ses.professorId)) {
       const titular = profMap.get(expectedProfessor!);
       conflicts.push({
         id: `prof-sub-mismatch-${ses.id}`,

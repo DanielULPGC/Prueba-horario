@@ -99,6 +99,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
   const [syncSubjectProf, setSyncSubjectProf] = useState(true);
 
   const selectedSubject = courseSubjects.find((s) => s.id === subjectId);
+  const hasTeam = (selectedSubject?.teamIds?.length ?? 0) > 1;
   const effectivePeriodId = existingSession?.periodId ?? periodId;
   const activeSharedKey = unlinkShared
     ? undefined
@@ -317,7 +318,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
     }
 
     const willSyncSubProf =
-      syncSubjectProf && Boolean(selectedSubject && professorId !== selectedSubject.professorId);
+      syncSubjectProf && !hasTeam && Boolean(selectedSubject && professorId !== selectedSubject.professorId);
     const simulatedSubjects = willSyncSubProf
       ? state.subjects.map((sub) =>
           sub.id === subjectId ? { ...sub, professorId } : sub
@@ -377,7 +378,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
     };
     const shouldPropagate = !unlinkShared && propagateShared && linkedSiblings.length > 0;
     const shouldSyncSubjectProf =
-      syncSubjectProf && Boolean(selectedSubject && professorId !== selectedSubject.professorId);
+      syncSubjectProf && !hasTeam && Boolean(selectedSubject && professorId !== selectedSubject.professorId);
     onSave(session, shouldPropagate, shouldSyncSubjectProf);
   };
 
@@ -620,7 +621,12 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
                     </optgroup>
                   )}
                 </select>
-                {selectedSubject && professorId !== selectedSubject.professorId && (
+                {hasTeam && selectedSubject && (
+                  <p className="mt-2 text-xs text-slate-700">
+                    Equipo docente: {(selectedSubject.teamIds ?? []).map((id) => state.professors.find((p) => p.id === id)?.name ?? id).join(' / ')}. El docente que elija se aplica solo a esta sesión.
+                  </p>
+                )}
+                {!hasTeam && selectedSubject && professorId !== selectedSubject.professorId && (
                   <label className="mt-2 flex items-start gap-2 text-xs text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-2.5 py-2 cursor-pointer">
                     <input
                       type="checkbox"
