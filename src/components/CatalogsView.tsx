@@ -455,8 +455,8 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   onChange={(e) => setNewHolidaySem(e.target.value as SemesterId)}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
                 >
-                  <option value="S1">1er Sem. (S1)</option>
-                  <option value="S2">2º Sem. (S2)</option>
+                  <option value="S1">1.er sem. (S1)</option>
+                  <option value="S2">2.º sem. (S2)</option>
                 </select>
               </div>
               <div className="sm:col-span-4">
@@ -614,8 +614,8 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       <thead>
                         <tr className="border-b border-slate-200 text-[11px] font-semibold text-slate-500 bg-white">
                           <th className="px-5 py-2.5">Curso</th>
-                          <th className="px-4 py-2.5">1er Semestre</th>
-                          <th className="px-4 py-2.5">2º Semestre</th>
+                          <th className="px-4 py-2.5">1.er semestre</th>
+                          <th className="px-4 py-2.5">2.º semestre</th>
                           <th className="px-4 py-2.5 text-right">Asignaturas</th>
                           <th className="px-5 py-2.5 text-right">Acciones</th>
                         </tr>
@@ -1098,7 +1098,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                             onChange={(e) =>
                                               patchPeriod({ title: e.target.value })
                                             }
-                                            placeholder="Ej. GRUPO 1: 2ºB EDUCACIÓN INFANTIL"
+                                            placeholder="Ej. GRUPO 1: 2.º B EDUCACIÓN INFANTIL"
                                             className="w-full px-2 py-1 text-xs bg-white border border-slate-300 rounded-md"
                                           />
                                         </div>
@@ -1384,8 +1384,8 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
               {(
                 [
                   { id: 'all', label: 'Todos' },
-                  { id: 'S1', label: '1er Sem.' },
-                  { id: 'S2', label: '2º Sem.' },
+                  { id: 'S1', label: '1.er sem.' },
+                  { id: 'S2', label: '2.º sem.' },
                 ] as const
               ).map((tab) => (
                 <button
@@ -1598,8 +1598,8 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       }
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
                     >
-                      <option value="S1">1er Semestre</option>
-                      <option value="S2">2º Semestre</option>
+                      <option value="S1">1.er semestre</option>
+                      <option value="S2">2.º semestre</option>
                     </select>
                   </div>
                 </div>

@@ -84,7 +84,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           id: `c-${c.id}`,
           category: 'Cursos y grupos',
           title: c.fullTitle,
-          subtitle: `${deg?.shortName ?? ''} · ${c.enrolledStudents !== undefined && c.enrolledStudents > 0 ? `${c.enrolledStudents} est.` : 'Matrícula sin datos'}`,
+          subtitle: `${deg?.shortName ?? ''} · ${c.enrolledStudents !== undefined && c.enrolledStudents > 0 ? `${c.enrolledStudents} estudiantes` : 'Matrícula sin datos'}`,
           selection: { type: 'course', degreeId: c.degreeId, courseId: c.id },
         });
       }
@@ -136,7 +136,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           id: `s-${s.id}`,
           category: 'Asignaturas',
           title: s.code ? `${s.code} · ${s.name}` : s.name,
-          subtitle: `${crs?.fullTitle ?? ''} · ${s.semesterId === 'S1' ? '1er Semestre' : '2º Semestre'}${prof ? ` · ${prof.name}` : ''}`,
+          subtitle: `${crs?.fullTitle ?? ''} · ${s.semesterId === 'S1' ? '1.er semestre' : '2.º semestre'}${prof ? ` · ${prof.name}` : ''}`,
           selection: {
             type: 'subject',
             degreeId: s.degreeId,
@@ -210,7 +210,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Buscar grupo (2ºA, Doble Grado), código (46300), aula (A27), docente o asignatura..."
+            placeholder="Buscar grupo (2.º A, Doble Grado), código (46300), aula (A27), docente o asignatura..."
             className="flex-1 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none bg-transparent"
           />
           <button

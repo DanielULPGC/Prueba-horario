@@ -1,8 +1,9 @@
 import { useMemo, useState } from 'react';
 import { validateScheduleIndependently } from '../engine/independentValidator';
-import { BarChart3, CalendarClock, CalendarPlus, ChevronRight, Download, FileSpreadsheet, FileText, History, Sparkles, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarClock, CalendarPlus, CalendarRange, ChevronRight, Download, FileSpreadsheet, FileText, History, Sparkles, type LucideIcon } from 'lucide-react';
 import type { AppState, SemesterId } from '../types/schedule';
 import { CourseSelect } from './CourseSelect';
+import { BrandLogo } from './BrandLogo';
 
 export type HomeTarget = 'conflicts' | 'data' | 'incidents' | 'reservations' | 'pdf' | 'versions' | 'indicators';
 
@@ -15,6 +16,7 @@ interface Props {
   onNavigate: (target: HomeTarget) => void;
   onGenerate: () => void;
   onBackup: () => void;
+  onNewCourse: () => void;
 }
 
 function Task({ icon: Icon, title, text, onClick }: { icon: LucideIcon; title: string; text: string; onClick: () => void }) {
@@ -41,7 +43,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onNavigate, onGenerate, onBackup }: Props) {
+export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onNavigate, onGenerate, onBackup, onNewCourse }: Props) {
   const [course, setCourse] = useState('');
   const sessions = state.sessions.filter((s) => s.semesterId === semester);
   const groups = new Set(sessions.map((s) => s.courseId)).size;
@@ -56,7 +58,7 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
       <section className="bg-white border border-slate-200 border-t-4 border-t-[#005A8C] rounded-xl p-5 sm:p-7 space-y-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div className="min-w-0">
-            <p className="text-sm text-slate-600">{state.config.facultyAcronym} · {state.config.universityShort} · curso {state.config.academicYear}</p>
+            <BrandLogo className="w-full max-w-sm h-auto mb-4" />
             <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">Horarios de la facultad</h2>
           </div>
           <div role="group" aria-label="Semestre" className="inline-flex p-1 bg-slate-100 rounded-lg">
@@ -107,7 +109,8 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
           <Task icon={FileText} title="Sacar un PDF" text="Por grupo, aula o docente." onClick={() => onNavigate('pdf')} />
           <Task icon={History} title="Guardar una versión" text="Comparar y volver a un horario anterior." onClick={() => onNavigate('versions')} />
           <Task icon={BarChart3} title="Ver indicadores" text="Ocupación y reparto del semestre." onClick={() => onNavigate('indicators')} />
-          <Task icon={Download} title="Descargar una copia del horario" text="Sus cambios solo se guardan en este navegador." onClick={onBackup} />
+          <Task icon={CalendarRange} title="Preparar un curso nuevo" text="Guarda el actual y cambia año y fechas." onClick={onNewCourse} />
+          <Task icon={Download} title="Descargar una copia completa" text="Horario, incidencias, reservas y versiones en un archivo." onClick={onBackup} />
         </Group>
       </div>
     </div>

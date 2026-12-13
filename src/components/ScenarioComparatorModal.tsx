@@ -152,8 +152,8 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
     ]:[]),
     { label: 'Estimación heredada de huecos (Mañana)', a: evalA.morningGaps, b: evalB?.morningGaps ?? null },
     { label: 'Estimación heredada de huecos (Tarde)', a: evalA.afternoonGaps, b: evalB?.afternoonGaps ?? null },
-    { label: 'Cambios edificio alumnado (Obelisco ↔ FCEDU)', a: evalA.studentSwitches, b: evalB?.studentSwitches ?? null },
-    { label: 'Cambios edificio profesorado', a: evalA.profSwitches, b: evalB?.profSwitches ?? null },
+    { label: 'Cambios de edificio alumnado (Obelisco ↔ FCEDU)', a: evalA.studentSwitches, b: evalB?.studentSwitches ?? null },
+    { label: 'Cambios de edificio profesorado', a: evalA.profSwitches, b: evalB?.profSwitches ?? null },
     { label: 'Asignaturas con aulas inestables', a: evalA.roomInstability, b: evalB?.roomInstability ?? null },
     { label: 'Docentes con sobrecarga semanal', a: evalA.overloadedProfs, b: evalB?.overloadedProfs ?? null },
     { label: 'Franjas preferentes docentes cumplidas', a: evalA.preferredHits, b: evalB?.preferredHits ?? null, higherIsBetter: true },
@@ -213,7 +213,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
                         : 'text-slate-600'
                     }`}
                   >
-                    Evaluar {sid === 'S1' ? '1er Sem.' : '2º Sem.'}
+                    Evaluar {sid === 'S1' ? '1.er sem.' : '2.º sem.'}
                   </button>
                 ))}
               </div>
@@ -224,7 +224,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
                 type="text"
                 value={newName}
                 onChange={(e) => setNewName(e.target.value)}
-                placeholder="Nombre del escenario (ej. Base PDF 26-27, Semilla #2 compacta...)"
+                placeholder="Nombre del escenario (ej. Base inicial, propuesta compacta…)"
                 className="flex-1 px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#005A8C]/20 focus:border-[#005A8C]"
               />
               <input
@@ -300,7 +300,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-left">
                   <th className="px-4 py-2.5 font-semibold text-slate-700">
-                    Indicador ({compareSemester === 'S1' ? '1er Semestre' : '2º Semestre'})
+                    Indicador ({compareSemester === 'S1' ? '1.er semestre' : '2.º semestre'})
                   </th>
                   <th className="px-4 py-2.5 font-semibold text-slate-800 text-right w-28">
                     {evalA.label}

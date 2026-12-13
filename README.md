@@ -14,7 +14,11 @@ Publicada en <https://danielulpgc.github.io/Prueba-horario/>.
 
 ## Dónde se guardan los datos
 
-Los datos se guardan en el navegador de cada equipo, no en un servidor. No se comparten entre equipos y pueden perderse si se borran los datos de navegación. Descargue copias de respaldo desde **Excel y respaldo**.
+Los datos se guardan en el navegador de cada equipo, no en un servidor. No se comparten entre equipos y pueden perderse si se borran los datos de navegación. Descargue una **copia completa** (horario, incidencias, reservas, versiones y escenarios) desde Inicio o desde **Excel y respaldo**, donde también se restaura.
+
+## Curso nuevo
+
+En Inicio, **Preparar un curso nuevo** guarda el horario actual como versión, cambia el año y las fechas de los semestres y elimina incidencias, reservas y festivos del curso anterior. Después, añada los festivos y revise las fechas de los periodos en **Titulaciones y cursos**.
 
 La página carga tipografías desde Google Fonts.
 

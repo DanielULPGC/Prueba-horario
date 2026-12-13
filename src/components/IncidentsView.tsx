@@ -74,7 +74,7 @@ export function IncidentsView({state,semester,onSemester,weekly,initialCourseId,
   </section>
   <section className={card}>
    <h3 className="font-semibold">Horario de la semana {week} · {semester} · {course?.fullTitle}</h3>
-   <p className="text-xs text-slate-600">{state.config.facultyAcronym} · curso {state.config.academicYear}. Borrador no publicado.</p>
+   <p className="text-xs text-slate-600">{state.config.facultyAcronym}. Borrador no publicado.</p>
    {!projection?<p className="text-sm text-amber-800">Revalida el registro para ver la semana.</p>:projection.errors.length?<p role="alert" className="text-sm text-red-700">{projection.errors.join(' · ')}</p>:<>
     <div className="grid gap-2 md:grid-cols-2 xl:grid-cols-3">{state.config.activeDays.map(d=><div key={d} className="rounded-lg border border-slate-200 p-2 text-xs"><strong>{DAY_LABELS[d]}</strong>
      {rows.filter(s=>s.day===d).sort((a,b)=>state.config.timeSlots.findIndex(t=>t.id===a.slotId)-state.config.timeSlots.findIndex(t=>t.id===b.slotId)).map(s=><p key={s.id} className="mt-1">{describe(s)}{s.id.startsWith('R21:')?<strong> · Recuperación</strong>:projection.affected.includes(s.id)?<strong> · Modificada</strong>:null}</p>)}

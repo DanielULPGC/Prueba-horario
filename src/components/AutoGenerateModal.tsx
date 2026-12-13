@@ -191,7 +191,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                       : 'text-slate-600 hover:text-slate-900'
                   }`}
                 >
-                  {sid === 'S1' ? '1er Semestre' : '2º Semestre'}
+                  {sid === 'S1' ? '1.er semestre' : '2.º semestre'}
                 </button>
               ))}
             </div>
@@ -413,14 +413,14 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    Cambios edificio alumnado:{' '}
+                    Cambios de edificio alumnado:{' '}
                     <strong className="font-mono tabular-nums">
                       {lastReport.metricsAfter.studentBuildingSwitches}
                     </strong>
                   </span>
                   <span aria-hidden="true">·</span>
                   <span>
-                    Cambios edificio docentes:{' '}
+                    Cambios de edificio docentes:{' '}
                     <strong className="font-mono tabular-nums">
                       {lastReport.metricsAfter.profBuildingSwitches}
                     </strong>

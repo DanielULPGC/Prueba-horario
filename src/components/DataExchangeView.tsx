@@ -19,18 +19,20 @@ import {
   downloadImportTemplate,
   exportFullExcel,
   exportIcsCalendar,
-  exportJsonBackup,
   exportScheduleCsv,
   ParsedImportPreview,
   parseSpreadsheetFile,
   downloadGrid,
   validateImportedJsonState,
 } from '../utils/excelCsv';
+import { decodeFullBackup, isFullBackup, MAX_FULL_BACKUP, type FullBackup } from '../engine/fullBackup';
 
 interface DataExchangeViewProps {
   state: AppState;
   semesterId: SemesterId;
   onImportJson: (state: AppState) => void;
+  onBackup: () => void;
+  onRestoreFull: (copy: FullBackup) => Promise<void>;
   onApplyDocumentary:(candidate:AppState,base:AppState)=>void;
   onApplyGenericImport:(patch:ParsedImportPreview,base:AppState)=>void;
   onResetSeed: () => void;
@@ -42,6 +44,8 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   state,
   semesterId,
   onImportJson,
+  onBackup,
+  onRestoreFull,
   onApplyDocumentary,
   onApplyGenericImport,
   onResetSeed,
@@ -115,12 +119,20 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
     if (!file) return;
     setParseError(null);
     try {
-      if (file.size > 5 * 1024 * 1024) {
-        setParseError('El archivo JSON supera el límite de 5 MB.');
+      if (file.size > MAX_FULL_BACKUP) {
+        setParseError('El archivo supera el límite de 32 MB.');
         return;
       }
-      const text = await file.text();
-      const raw = JSON.parse(text);
+      const raw = JSON.parse(await file.text());
+      if (isFullBackup(raw)) {
+        try { await onRestoreFull(decodeFullBackup(raw)); }
+        catch (err) { setParseError(err instanceof Error ? err.message : String(err)); }
+        return;
+      }
+      if (file.size > 5 * 1024 * 1024) {
+        setParseError('El archivo de horario supera el límite de 5 MB.');
+        return;
+      }
       const result = validateImportedJsonState(raw);
       if (!result.valid || !result.data) {
         setParseError(result.error ?? 'El archivo JSON no es válido.');
@@ -380,7 +392,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               Exportar calendario semanal (.ics)
             </h2>
             <p className="text-xs text-slate-500 mt-0.5">
-              Descarga el horario del {semesterId === 'S1' ? '1er Semestre' : '2º Semestre'} listo
+              Descarga el horario del {semesterId === 'S1' ? '1.er semestre' : '2.º semestre'} listo
               para importar en Google Calendar, Outlook o Apple Calendar (zona horaria Atlantic/Canary).
             </p>
           </div>
@@ -476,14 +488,11 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
           <div className="flex flex-wrap items-center gap-2.5">
             <button
               type="button"
-              onClick={() => {
-                exportJsonBackup(state);
-                onNotify('Copia de seguridad JSON guardada.');
-              }}
+              onClick={onBackup}
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
             >
               <Download className="w-3.5 h-3.5" />
-              Descargar respaldo JSON
+              Descargar copia completa
             </button>
             <button
               type="button"
@@ -491,7 +500,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 whitespace-nowrap"
             >
               <Upload className="w-3.5 h-3.5" />
-              Restaurar desde JSON
+              Restaurar una copia
             </button>
           </div>
 
@@ -502,7 +511,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
               className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-red-700 bg-white border border-red-200 rounded-lg hover:bg-red-50 whitespace-nowrap"
             >
               <RotateCcw className="w-3.5 h-3.5" />
-              Restaurar facultad 26-27
+              Restaurar datos iniciales
             </button>
           ) : (
             <div className="flex items-center gap-2">
@@ -515,7 +524,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
                   onResetSeed();
                   setConfirmReset(false);
                   onNotify(
-                    'Datos oficiales de las 4 titulaciones (Social, Primaria, Infantil y Doble Grado 26-27) restaurados.'
+                    'Datos iniciales de las cuatro titulaciones restaurados.'
                   );
                 }}
                 className="px-3 py-1.5 text-xs font-semibold text-white bg-red-600 rounded-lg hover:bg-red-700 whitespace-nowrap"

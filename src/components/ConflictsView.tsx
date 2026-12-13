@@ -52,6 +52,113 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
     });
   }, [conflicts, semFilter, sevFilter]);
 
+  const describe = (c: (typeof conflicts)[number]) => {
+    const rows = c.sessionIds.flatMap((id) => state.sessions.filter((s) => s.id === id));
+    const uniq = (list: (string | undefined)[]) => [...new Set(list.filter(Boolean))] as string[];
+    return {
+      // Algunos nombres repiten el grupo como prefijo («1ºC …»), que ya figura en la línea siguiente.
+      subjects: uniq(rows.map((s) => state.subjects.find((x) => x.id === s.subjectId)?.name.replace(/^\d\s?[.ºª]+\s?[A-Z]\s+/, ''))).join(' / '),
+      groups: uniq(rows.map((s) => state.courses.find((x) => x.id === s.courseId)?.fullTitle)).join(' + '),
+      when: uniq(rows.map((s) => `${DAY_LABELS[s.day]} ${s.slotId}`)).join(', '),
+      room: state.rooms.find((r) => r.id === (c.roomId ?? rows[0]?.roomId))?.name ?? '',
+    };
+  };
+  // Los avisos que comparten causa (misma aula y mismo recuento) se presentan juntos.
+  const grouped = useMemo(() => {
+    const map = new Map<string, typeof filtered>();
+    for (const c of filtered) {
+      const key = [c.severity, c.type, c.semesterId, c.roomId ?? c.id, c.detail].join('|');
+      map.set(key, [...(map.get(key) ?? []), c]);
+    }
+    return [...map.entries()];
+  }, [filtered]);
+
+  const renderConflict = (c: (typeof conflicts)[number]) => {
+            const firstSes = c.sessionIds[0]
+              ? state.sessions.find((s) => s.id === c.sessionIds[0])
+              : undefined;
+            const lastSes = c.sessionIds[c.sessionIds.length - 1]
+              ? state.sessions.find((s) => s.id === c.sessionIds[c.sessionIds.length - 1])
+              : undefined;
+            const targetCourse = state.courses.find(
+              (crs) => crs.id === (c.courseId || firstSes?.courseId)
+            );
+            const canAutoFix = Boolean(
+              lastSes &&
+                c.severity === 'error' &&
+                state.subjects.find((s) => s.id === lastSes.subjectId) &&
+                getSuggestedFreeSlots(
+                  state,
+                  state.subjects.find((s) => s.id === lastSes.subjectId)!,
+                  lastSes.id
+                ).length > 0
+            );
+
+            return (
+              <div
+                key={c.id}
+                className="px-5 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/60"
+              >
+                <div className="space-y-1 max-w-2xl">
+                  <div className="flex items-center gap-2 text-xs">
+                    <AlertTriangle
+                      className={`w-4 h-4 shrink-0 ${
+                        c.severity === 'error' ? 'text-red-600' : 'text-amber-600'
+                      }`}
+                    />
+                    <span
+                      className={`font-bold ${
+                        c.severity === 'error' ? 'text-red-800' : 'text-amber-800'
+                      }`}
+                    >
+                      {c.severity === 'error' ? 'Error' : 'Aviso'}
+                    </span>
+                    <span aria-hidden="true" className="text-slate-300">
+                      ·
+                    </span>
+                    <span className="font-semibold text-slate-900">{c.title}</span>
+                    <span aria-hidden="true" className="text-slate-300">
+                      ·
+                    </span>
+                    <span className="font-mono text-slate-500">
+                      {c.semesterId}
+                      {c.day ? ` · ${DAY_LABELS[c.day]}` : ''}
+                      {c.slotId ? ` ${c.slotId}` : ''}
+                    </span>
+                  </div>
+                  <p className="text-xs font-semibold text-slate-900 pl-6">{describe(c).subjects}</p>
+                  <p className="text-xs text-slate-700 pl-6">{[describe(c).groups, describe(c).when, describe(c).room].filter(Boolean).join(' · ')}</p>
+                  <p className="text-xs text-slate-600 pl-6">{c.detail}</p>
+                </div>
+
+                <div className="flex items-center gap-2 pl-6 sm:pl-0">
+                  {canAutoFix && (
+                    <button
+                      type="button"
+                      onClick={() => handleQuickMove(c)}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap"
+                    >
+                      <Wand2 className="w-3.5 h-3.5" />
+                      Reubicar en hueco libre
+                    </button>
+                  )}
+                  {targetCourse && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onJumpToCourse(c.semesterId, targetCourse.degreeId, targetCourse.id)
+                      }
+                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
+                    >
+                      Ver en cuadrante
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+  };
+
   const errorCount = conflicts.filter((c) => c.severity === 'error').length;
   const warningCount = conflicts.filter((c) => c.severity === 'warning').length;
 
@@ -185,8 +292,8 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
           {(
             [
               { id: 'all', label: 'Ambos semestres' },
-              { id: 'S1', label: '1er Semestre' },
-              { id: 'S2', label: '2º Semestre' },
+              { id: 'S1', label: '1.er semestre' },
+              { id: 'S2', label: '2.º semestre' },
             ] as const
           ).map((opt) => (
             <button
@@ -242,87 +349,18 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
         </div>
       ) : (
         <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
-          {filtered.map((c) => {
-            const firstSes = c.sessionIds[0]
-              ? state.sessions.find((s) => s.id === c.sessionIds[0])
-              : undefined;
-            const lastSes = c.sessionIds[c.sessionIds.length - 1]
-              ? state.sessions.find((s) => s.id === c.sessionIds[c.sessionIds.length - 1])
-              : undefined;
-            const targetCourse = state.courses.find(
-              (crs) => crs.id === (c.courseId || firstSes?.courseId)
-            );
-            const canAutoFix = Boolean(
-              lastSes &&
-                c.severity === 'error' &&
-                state.subjects.find((s) => s.id === lastSes.subjectId) &&
-                getSuggestedFreeSlots(
-                  state,
-                  state.subjects.find((s) => s.id === lastSes.subjectId)!,
-                  lastSes.id
-                ).length > 0
-            );
-
+          {grouped.map(([key, items]) => {
+            if (items.length === 1) return renderConflict(items[0]);
+            const c = items[0];
             return (
-              <div
-                key={c.id}
-                className="px-5 py-4 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/60"
-              >
-                <div className="space-y-1 max-w-2xl">
-                  <div className="flex items-center gap-2 text-xs">
-                    <AlertTriangle
-                      className={`w-4 h-4 shrink-0 ${
-                        c.severity === 'error' ? 'text-red-600' : 'text-amber-600'
-                      }`}
-                    />
-                    <span
-                      className={`font-bold ${
-                        c.severity === 'error' ? 'text-red-800' : 'text-amber-800'
-                      }`}
-                    >
-                      {c.severity === 'error' ? 'Error' : 'Aviso'}
-                    </span>
-                    <span aria-hidden="true" className="text-slate-300">
-                      ·
-                    </span>
-                    <span className="font-semibold text-slate-900">{c.title}</span>
-                    <span aria-hidden="true" className="text-slate-300">
-                      ·
-                    </span>
-                    <span className="font-mono text-slate-500">
-                      {c.semesterId}
-                      {c.day ? ` · ${DAY_LABELS[c.day]}` : ''}
-                      {c.slotId ? ` ${c.slotId}` : ''}
-                    </span>
-                  </div>
-                  <p className="text-xs text-slate-600 pl-6">{c.detail}</p>
-                </div>
-
-                <div className="flex items-center gap-2 pl-6 sm:pl-0">
-                  {canAutoFix && (
-                    <button
-                      type="button"
-                      onClick={() => handleQuickMove(c)}
-                      className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap"
-                    >
-                      <Wand2 className="w-3.5 h-3.5" />
-                      Reubicar en hueco libre
-                    </button>
-                  )}
-                  {targetCourse && (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        onJumpToCourse(c.semesterId, targetCourse.degreeId, targetCourse.id)
-                      }
-                      className="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
-                    >
-                      Ver en cuadrante
-                      <ArrowRight className="w-3.5 h-3.5" />
-                    </button>
-                  )}
-                </div>
-              </div>
+              <details key={key}>
+                <summary className="cursor-pointer px-5 py-4 text-xs hover:bg-slate-50">
+                  <span className={`font-bold ${c.severity === 'error' ? 'text-red-800' : 'text-amber-800'}`}>{c.severity === 'error' ? 'Error' : 'Aviso'}</span>{' '}
+                  <span className="font-semibold text-slate-900">{c.title} en {describe(c).room}: {items.length} casos</span>{' '}
+                  <span className="text-slate-600">({c.semesterId === 'S1' ? '1.er' : '2.º'} semestre). {c.detail}</span>
+                </summary>
+                <div className="divide-y divide-slate-100 border-t border-slate-100 pl-4">{items.map(renderConflict)}</div>
+              </details>
             );
           })}
         </div>
@@ -348,7 +386,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
               </p>
             </div>
             <div className="text-right text-[11px] text-slate-500">
-              Huecos M/T:{' '}
+              Huecos (mañana/tarde):{' '}
               <strong className="font-mono tabular-nums text-slate-800">
                 {facultyAnalytics.metrics.morningStudentGaps ?? facultyAnalytics.metrics.studentGaps}/
                 {facultyAnalytics.metrics.afternoonStudentGaps ?? 0}

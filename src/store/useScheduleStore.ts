@@ -868,6 +868,12 @@ export function useScheduleStore() {
     [commit]
   );
 
+  const mergeScenarios = useCallback((incoming: ScenarioSnapshot[]) => {
+    const known = new Set(scenarioRef.current.map((s) => s.id));
+    const extra = incoming.filter((s) => !known.has(s.id)).slice(0, MAX_SCENARIOS - scenarioRef.current.length);
+    return extra.length ? persistScenarios([...scenarioRef.current, ...extra]) : true;
+  }, [persistScenarios]);
+
   const resetToSeed = useCallback(() => {
     commit(() => createSeedState());
   }, [commit]);
@@ -905,6 +911,7 @@ export function useScheduleStore() {
     replaceSessionsIfCurrent,
     clearSessionsByScope,
     importFullState,
+    mergeScenarios,
     applyGenericImport: (patch:ParsedImportPreview,base:AppState)=>commit(prev=>applyGenericImportIfCurrent(prev,base,patch)),
     applyDocumentary: (candidate:AppState,base:AppState)=>commit(prev=>prev===base&&validateState(candidate).valid?candidate:prev),
     resetToSeed,

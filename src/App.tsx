@@ -45,7 +45,11 @@ import {
 import { ExternalNavTarget, TimetableWorkspace } from './components/TimetableWorkspace';
 import type { CatalogSection } from './components/CatalogsView';
 import { QuickSearchModal, QuickSearchSelection } from './components/QuickSearchModal';
-import { exportJsonBackup } from './utils/excelCsv';
+import { triggerDownload } from './utils/excelCsv';
+import { encodeFullBackup, type FullBackup } from './engine/fullBackup';
+import { MAX_VERSIONS } from './engine/versionHistory';
+import { BrandLogo } from './components/BrandLogo';
+import { NewCourseDialog, type NewCourse } from './components/NewCourseDialog';
 import { HomeView } from './components/HomeView';
 import { useWeeklyLedgers } from './store/useWeeklyLedgers';
 import { useVersions } from './store/useVersions';
@@ -116,6 +120,7 @@ export default function App() {
   const [showAutoGenModal, setShowAutoGenModal] = useState(false);
   const [showQuickSearch, setShowQuickSearch] = useState(false);
   const [showScenarioModal, setShowScenarioModal] = useState(false);
+  const [showNewCourse, setShowNewCourse] = useState(false);
   const [draft, setDraft] = useState<GenerationDraft | null>(null);
   const latestState = useRef(state);
   latestState.current = state;
@@ -210,6 +215,38 @@ export default function App() {
     store.importFullState(structuredClone(version.state));
     setDraft(null);
     showToast('Versión recuperada.');
+  };
+
+  const downloadFullBackup = () => {
+    const content = encodeFullBackup({ state, weekly: weekly.ledgers, versions: versionHistory.versions, scenarios: store.scenarios });
+    triggerDownload(new Blob([content], { type: 'application/json;charset=utf-8' }), `copia_completa_educ_${new Date().toISOString().slice(0, 10)}.json`);
+    showToast(weekly.blocked || versionHistory.error ? 'Copia descargada, pero hay datos protegidos o ilegibles que no incluye.' : 'Copia completa descargada.');
+  };
+
+  const restoreFullBackup = async (copy: FullBackup) => {
+    if (weekly.blocked) throw new Error('El registro semanal está protegido; no se puede restaurar la copia.');
+    const known = new Set(versionHistory.versions.map((v) => v.id));
+    const missing = copy.versions.filter((v) => !known.has(v.id));
+    const extra = missing.slice(0, Math.max(0, MAX_VERSIONS - versionHistory.versions.length));
+    const left = missing.length - extra.length;
+    if (!window.confirm(`¿Sustituir el horario, las incidencias y las reservas por los de la copia? Se añadirán ${extra.length} versiones guardadas${left ? ` (${left} no caben)` : ''}. Las versiones actuales se conservan.`)) return;
+    for (const version of extra) await versionHistory.add(version);
+    if (!weekly.replaceAll(structuredClone(copy.weekly))) throw new Error('No se pudo guardar el registro semanal; el horario no se ha cambiado.');
+    store.importFullState(structuredClone(copy.state));
+    store.mergeScenarios(copy.scenarios);
+    setDraft(null);
+    showToast('Copia completa restaurada.');
+  };
+
+  const startNewCourse = async ({ year, S1, S2 }: NewCourse) => {
+    if (weekly.blocked) throw new Error('El registro semanal está protegido; no se puede preparar el curso.');
+    await versionHistory.add({ id: `v-${crypto.randomUUID()}`, name: `Curso ${state.config.academicYear || 'anterior'}`, note: 'Guardada al preparar un curso nuevo.', created: new Date().toISOString(), state: structuredClone(state), weekly: structuredClone(weekly.ledgers) });
+    if (!weekly.replaceAll({})) throw new Error('No se pudo vaciar el registro semanal; el curso no se ha cambiado.');
+    const { S1: first, S2: second } = state.config.semesters;
+    store.updateConfig({ academicYear: year, nonTeachingPeriods: [], semesters: { S1: { ...first, dateRange: S1 }, S2: { ...second, dateRange: S2 } } });
+    setDraft(null);
+    setShowNewCourse(false);
+    showToast(`Curso ${year} preparado. La versión anterior está en «Versiones».`);
   };
 
   const handleCancelAutoGenerate = () => {
@@ -415,15 +452,12 @@ export default function App() {
 
         {/* Quiet Institutional Footer */}
         <div className="px-6 py-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-0.5">
-          <div className="font-semibold text-slate-700 truncate">
-            {state.config.universityShort} · {state.config.facultyAcronym}
-          </div>
-          <div className="font-mono tabular-nums">Curso {state.config.academicYear}</div>
+          <BrandLogo className="w-full h-auto mb-2" />
           <div>
             Guardado local activo
             {store.storageUsageKb > 0 && (
               <span className="font-mono tabular-nums text-slate-500">
-                {' '}· {store.storageUsageKb} KB
+                {' '}· {store.storageUsageKb} kB
               </span>
             )}
           </div>
@@ -511,7 +545,7 @@ export default function App() {
 
             <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
               <span className="text-slate-500 hidden sm:inline truncate">
-                {state.config.facultyAcronym} · {state.config.academicYear}
+                {state.config.facultyAcronym}
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
                 /
@@ -560,14 +594,11 @@ export default function App() {
               {store.recoveryRaw!==null && <button type="button" className="text-xs underline" onClick={()=>{const url=URL.createObjectURL(new Blob([store.recoveryRaw!],{type:'application/json'}));const a=document.createElement('a');a.href=url;a.download='respaldo_original_recuperacion.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Descargar datos originales conservados</button>}
               <button
                 type="button"
-                onClick={() => {
-                  exportJsonBackup(state);
-                  showToast('Copia de seguridad JSON descargada.');
-                }}
+                onClick={downloadFullBackup}
                 className="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100/60 whitespace-nowrap"
               >
                 <Download className="w-3.5 h-3.5" />
-                Descargar respaldo JSON
+                Descargar copia completa
               </button>
             </div>
           )}
@@ -588,7 +619,8 @@ export default function App() {
               }}
               onNavigate={setActiveNav}
               onGenerate={() => setShowAutoGenModal(true)}
-              onBackup={() => { exportJsonBackup(state); showToast('Copia de seguridad JSON descargada.'); }}
+              onBackup={downloadFullBackup}
+              onNewCourse={() => setShowNewCourse(true)}
             />
           )}
 
@@ -736,6 +768,8 @@ export default function App() {
                 state={state}
                 semesterId={semesterId}
                 onImportJson={store.importFullState}
+                onBackup={downloadFullBackup}
+                onRestoreFull={restoreFullBackup}
                 onApplyGenericImport={store.applyGenericImport}
                 onApplyDocumentary={store.applyDocumentary}
                 onResetSeed={store.resetToSeed}
@@ -793,6 +827,8 @@ export default function App() {
         </Suspense>
         </ErrorBoundary>
       )}
+
+      {showNewCourse && <NewCourseDialog state={state} onClose={() => setShowNewCourse(false)} onConfirm={startNewCourse} />}
 
       {/* Global Quick Search Modal (Ctrl/Cmd + K) */}
       {showQuickSearch && (

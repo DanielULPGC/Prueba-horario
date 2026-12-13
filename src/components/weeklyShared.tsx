@@ -59,7 +59,7 @@ export function LedgerBar({state,semester,weekly,notify}:{state:AppState;semeste
   <div className="flex flex-wrap items-center gap-2 text-xs text-slate-600">
    <button type="button" className={button} disabled={!Object.keys(weekly.ledgers).length} onClick={()=>download(encodeLedgers(weekly.ledgers),'educ_incidencias_y_reservas.json')}>Descargar incidencias y reservas</button>
    <label className={button+' cursor-pointer focus-within:ring-2 focus-within:ring-[#005A8C]'}>Cargar desde archivo<input type="file" accept=".json" className="sr-only" disabled={weekly.blocked} onChange={e=>{void load(e.target.files?.[0]);e.target.value='';}}/></label>
-   <span>La copia JSON general no incluye este registro.</span>
+   <span>La copia completa de «Excel y respaldo» también lo incluye.</span>
   </div>
  </div>;
 }

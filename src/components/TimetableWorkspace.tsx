@@ -988,7 +988,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
-                {sid === 'S1' ? '1er Semestre' : '2º Semestre'}
+                {sid === 'S1' ? '1.er semestre' : '2.º semestre'}
               </button>
             ))}
           </div>
@@ -1047,7 +1047,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                               : 'text-slate-600 hover:text-slate-900'
                           }`}
                         >
-                          {yr}º
+                          {yr}.º
                         </button>
                       );
                     })}
@@ -1109,7 +1109,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                             : 'text-slate-500 hover:text-slate-600'
                         }`}
                       >
-                        {c.yearNumber}º
+                        {c.yearNumber}.º
                       </button>
                     );
                   })}
@@ -1294,7 +1294,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
           <span>{semester.dateRange}</span>
           <span aria-hidden="true">·</span>
           <span>
-            Huecos M/T:{' '}
+            Huecos (mañana/tarde):{' '}
             <strong className="font-mono tabular-nums text-slate-900">
               {courseMetrics.morningStudentGaps ?? courseMetrics.studentGaps}/
               {courseMetrics.afternoonStudentGaps ?? 0}
@@ -1302,7 +1302,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
           </span>
           <span aria-hidden="true">·</span>
           <span>
-            Cambios edificio:{' '}
+            Cambios de edificio:{' '}
             <strong className="font-mono tabular-nums text-slate-900">
               {courseMetrics.studentBuildingSwitches}
             </strong>
@@ -1321,7 +1321,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
           {semesterErrors.length === 0 ? (
             <span className="inline-flex items-center gap-1.5 text-emerald-700 font-medium">
               <CheckCircle2 className="w-3.5 h-3.5" />
-              Sin solapamientos en {semesterId === 'S1' ? '1er Semestre' : '2º Semestre'}
+              Sin solapamientos en {semesterId === 'S1' ? '1.er semestre' : '2.º semestre'}
             </span>
           ) : (
             <button
@@ -1346,7 +1346,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                 {activeCourse.fullTitle} no tiene docencia presencial configurada en {semester.name}
               </p>
               <p className="text-sm text-slate-500 max-w-lg mx-auto">
-                En el curso de ejemplo (4º curso en 2º Semestre), este periodo se reserva a
+                En el curso de ejemplo (4.º curso en 2.º semestre), este periodo se reserva a
                 Prácticas Externas y TFG. Puedes habilitar este semestre desde Titulaciones y
                 Cursos si deseas programar clases.
               </p>
@@ -1366,7 +1366,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                   {courseRoomHeading}
                   {activeCourse.enrolledStudents ? (
                     <span className="font-normal text-xs text-slate-500 ml-2 font-mono tabular-nums">
-                      · {activeCourse.enrolledStudents} est.
+                      · {activeCourse.enrolledStudents} estudiantes
                     </span>
                   ) : null}
                 </p>

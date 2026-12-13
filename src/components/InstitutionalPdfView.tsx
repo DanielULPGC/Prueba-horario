@@ -20,6 +20,7 @@ import {
   getProfessorSemesterHoursMap,
   getRoomSemesterHoursMap,
 } from '../engine/conflictDetector';
+import { BrandLogo } from './BrandLogo';
 
 interface InstitutionalPdfViewProps {
   state: AppState;
@@ -27,49 +28,9 @@ interface InstitutionalPdfViewProps {
   onBack: () => void;
 }
 
-const InstitutionalHeader: React.FC<{
-  universityShort: string;
-  universityName: string;
-  facultyAcronym: string;
-  facultyName: string;
-}> = ({ universityShort, universityName, facultyAcronym, facultyName }) => (
-  <div className="flex items-center justify-center gap-4 pb-6 select-none">
-    <div className="flex items-center gap-2.5">
-      <svg
-        width="38"
-        height="34"
-        viewBox="0 0 44 38"
-        fill="none"
-        xmlns="http://www.w3.org/2000/svg"
-        aria-hidden="true"
-      >
-        <path
-          d="M4 32C4 16 14 5 26 5C34 5 39 10 39 18C39 24 35 28 31 30C31 20 27 14 21 14C14 14 10 21 10 32H4Z"
-          fill="#005A8C"
-        />
-        <path d="M23 23L34 32H25L18 25L23 23Z" fill="#005A8C" />
-        <circle cx="24" cy="10" r="2.2" fill="#E59800" />
-      </svg>
-      <div className="text-left leading-[1.15]">
-        <div className="text-[11px] font-bold tracking-wide text-[#8A5A00]">
-          {universityShort}
-        </div>
-        <div className="text-[11px] font-bold text-[#005A8C] max-w-[140px]">
-          {universityName}
-        </div>
-      </div>
-    </div>
-
-    <div className="h-10 w-[1.5px] bg-[#005A8C]" />
-
-    <div className="text-left leading-[1.15]">
-      <div className="text-[17px] font-extrabold tracking-tight text-[#005A8C] lowercase">
-        {facultyAcronym}
-      </div>
-      <div className="text-[9.5px] font-bold tracking-wide text-[#005A8C] uppercase max-w-[175px]">
-        {facultyName}
-      </div>
-    </div>
+const InstitutionalHeader: React.FC = () => (
+  <div className="flex justify-center pb-6 select-none">
+    <BrandLogo className="h-16 w-auto" />
   </div>
 );
 
@@ -512,8 +473,8 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                 {(
                   [
                     { id: 'full', label: 'Documento completo (S1 + S2)' },
-                    { id: 'S1', label: 'Solo 1er Semestre' },
-                    { id: 'S2', label: 'Solo 2º Semestre' },
+                    { id: 'S1', label: 'Solo 1.er semestre' },
+                    { id: 'S2', label: 'Solo 2.º semestre' },
                   ] as const
                 ).map((opt) => (
                   <button
@@ -565,7 +526,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                         : 'text-slate-600'
                     }`}
                   >
-                    {sid === 'S1' ? '1er Semestre' : '2º Semestre'}
+                    {sid === 'S1' ? '1.er semestre' : '2.º semestre'}
                   </button>
                 ))}
               </div>
@@ -608,7 +569,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                         : 'text-slate-600'
                     }`}
                   >
-                    {sid === 'S1' ? '1er Semestre' : '2º Semestre'}
+                    {sid === 'S1' ? '1.er semestre' : '2.º semestre'}
                   </button>
                 ))}
               </div>
@@ -693,12 +654,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
         {/* PAGE 1: COVER (Only in full document mode) */}
         {scope === 'full' && degree && (
           <article className="print-page bg-white border border-slate-200 rounded-xl shadow-xs max-w-[210mm] mx-auto px-12 py-14 min-h-[260mm] flex flex-col">
-            <InstitutionalHeader
-              universityShort={state.config.universityShort}
-              universityName={state.config.universityName}
-              facultyAcronym={state.config.facultyAcronym}
-              facultyName={state.config.facultyName}
-            />
+            <InstitutionalHeader />
 
             <div className="flex-1 flex flex-col items-center justify-center text-center -mt-20 space-y-6">
               <h1 className="text-2xl font-bold tracking-wide text-slate-600 uppercase">
@@ -717,12 +673,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
         {/* PAGE 2: INDEX (Only in full document mode) */}
         {scope === 'full' && degree && (
           <article className="print-page bg-white border border-slate-200 rounded-xl shadow-xs max-w-[210mm] mx-auto px-14 py-14 min-h-[260mm] flex flex-col">
-            <InstitutionalHeader
-              universityShort={state.config.universityShort}
-              universityName={state.config.universityName}
-              facultyAcronym={state.config.facultyAcronym}
-              facultyName={state.config.facultyName}
-            />
+            <InstitutionalHeader />
 
             <div className="mt-6 space-y-8">
               <h2 className="text-xl font-bold text-center text-slate-950 tracking-wide">
@@ -740,7 +691,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                       {Array.from(new Set(s1Courses.map((c) => c.yearNumber))).map((yr) => (
                         <div key={`s1-yr-${yr}`} className="space-y-1">
                           <div className="text-xs font-bold text-slate-800 uppercase">
-                            {YEAR_ORDINALS[yr] ?? `${yr}º`} DEL {degree.name}
+                            {YEAR_ORDINALS[yr] ?? `${yr}.º`} DEL {degree.name}
                           </div>
                           <ul className="space-y-1 pl-3">
                             {s1Courses
@@ -787,7 +738,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                       {Array.from(new Set(s2Courses.map((c) => c.yearNumber))).map((yr) => (
                         <div key={`s2-yr-${yr}`} className="space-y-1">
                           <div className="text-xs font-bold text-slate-800 uppercase">
-                            {YEAR_ORDINALS[yr] ?? `${yr}º`} DEL {degree.name}
+                            {YEAR_ORDINALS[yr] ?? `${yr}.º`} DEL {degree.name}
                           </div>
                           <ul className="space-y-1 pl-3">
                             {s2Courses
@@ -850,12 +801,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                 hasParallel ? 'print-landscape max-w-[297mm]' : 'max-w-[210mm]'
               } bg-white border border-slate-200 rounded-xl shadow-xs mx-auto px-10 py-8`}
             >
-              <InstitutionalHeader
-                universityShort={state.config.universityShort}
-                universityName={state.config.universityName}
-                facultyAcronym={state.config.facultyAcronym}
-                facultyName={state.config.facultyName}
-              />
+              <InstitutionalHeader />
 
               <h3 className="text-center text-sm font-bold text-slate-950 mb-1.5">
                 {sem.name} ({sem.dateRange})
@@ -944,12 +890,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                   key={`pdf-prof-${prof.id}`}
                   className="print-page print-landscape max-w-[297mm] bg-white border border-slate-200 rounded-xl shadow-xs mx-auto px-10 py-8"
                 >
-                  <InstitutionalHeader
-                    universityShort={state.config.universityShort}
-                    universityName={state.config.universityName}
-                    facultyAcronym={state.config.facultyAcronym}
-                    facultyName={state.config.facultyName}
-                  />
+                  <InstitutionalHeader />
 
                   <div className="text-center space-y-1 mb-4">
                     <h2 className="text-base font-extrabold text-slate-950 uppercase tracking-tight">
@@ -1077,12 +1018,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                   className="print-page print-landscape max-w-[297mm] bg-white border border-slate-200 rounded-xl shadow-xs mx-auto px-10 py-8 flex flex-col justify-between"
                 >
                   <div>
-                    <InstitutionalHeader
-                      universityShort={state.config.universityShort}
-                      universityName={state.config.universityName}
-                      facultyAcronym={state.config.facultyAcronym}
-                      facultyName={state.config.facultyName}
-                    />
+                    <InstitutionalHeader />
 
                     {/* Door Signage Room Banner */}
                     <div className="border-2 border-[#005A8C] rounded-lg px-5 py-3 mb-4 flex flex-wrap items-center justify-between gap-3 bg-slate-50/70">

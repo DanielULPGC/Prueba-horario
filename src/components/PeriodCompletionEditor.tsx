@@ -19,7 +19,7 @@ export function PeriodCompletionEditor({state,onApply}:{state:AppState;onApply:(
  const r=preview?.result;
  const quality=React.useMemo(()=>{if(!r?.candidate||!preview)return null;const semester=preview.base.subjects.find(s=>s.id===id)?.semesterId;if(!semester)return null;try{return {before:weeklyQuality(preview.base,semester),after:weeklyQuality(r.candidate,semester)};}catch{return null;}},[r,preview,id]);
  return <section className="bg-white border border-slate-200 rounded-xl p-4 sm:p-6 space-y-3">
-  <h2 className="text-sm font-bold text-slate-900">Completar periodos documentados (R07, borrador)</h2>
+  <h2 className="text-sm font-bold text-slate-900">Completar periodos documentados (borrador)</h2>
   <p className="text-xs text-slate-600">Añade bloques faltantes de una oferta o de su familia compartida con requisitos compatibles, sin modificar las sesiones existentes. No sustituye a la generación global ni acredita las fuentes.</p>
   <label className="block text-xs font-semibold">Oferta con requisitos documentales
    <select className="block w-full border rounded p-2 text-sm" value={id} disabled={busy} onChange={e=>{setId(e.target.value);setPreview(null);setError('');}}><option value="">Seleccionar oferta</option>{offers.map(s=><option key={s.id} value={s.id}>{s.name} — {s.courseId} — {s.semesterId}{s.sharedOfferKey?' (compartida: coordinación documental)':''}</option>)}</select>
