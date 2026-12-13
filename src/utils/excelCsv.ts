@@ -28,6 +28,7 @@ import {
   getProfessorSemesterHoursMap,
   getRoomSemesterHoursMap,
 } from '../engine/conflictDetector';
+import { buildCalendar, parseSpanishDateRange } from '../engine/teachingDates';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB safety limit
 
@@ -712,66 +713,6 @@ function parsePracticumExcludedWeeks(notes: Array<string | undefined>): number[]
   return Array.from(excluded).sort((a, b) => a - b);
 }
 
-const SPANISH_MONTHS: Record<string, number> = {
-  enero: 0,
-  febrero: 1,
-  marzo: 2,
-  abril: 3,
-  mayo: 4,
-  junio: 5,
-  julio: 6,
-  agosto: 7,
-  septiembre: 8,
-  octubre: 9,
-  noviembre: 10,
-  diciembre: 11,
-};
-
-function parseSpanishDateRange(
-  text: string | undefined,
-  baseYear: number,
-  semesterId: SemesterId
-): { start: Date; end: Date } | null {
-  if (!text) return null;
-  const norm = normalizeStr(text).toLowerCase();
-  const yearForMonth = (m: number) => (semesterId === 'S1' && m >= 7 ? baseYear : baseYear + 1);
-  const checked=(y:number,m:number,d:number)=>{const date=new Date(Date.UTC(y,m,d));if(date.getUTCMonth()!==m||date.getUTCDate()!==d)throw new Error('Fecha de calendario inválida: '+text);return date;};
-
-  // Format 1: "del 29 de marzo al 21 de mayo"
-  const fullMatch = norm.match(
-    /del?\s+(\d{1,2})\s+de\s+([a-z]+)\s+al?\s+(\d{1,2})\s+de\s+([a-z]+)/
-  );
-  if (fullMatch) {
-    const d1 = Number(fullMatch[1]);
-    const m1 = SPANISH_MONTHS[fullMatch[2]];
-    const d2 = Number(fullMatch[3]);
-    const m2 = SPANISH_MONTHS[fullMatch[4]];
-    if (m1 !== undefined && m2 !== undefined) {
-      return {
-        start: checked(yearForMonth(m1),m1,d1),
-        end: checked(yearForMonth(m2),m2,d2),
-      };
-    }
-  }
-
-  // Format 2: "del 17 al 21 de mayo"
-  const sameMonthMatch = norm.match(/del?\s+(\d{1,2})\s+al?\s+(\d{1,2})\s+de\s+([a-z]+)/);
-  if (sameMonthMatch) {
-    const d1 = Number(sameMonthMatch[1]);
-    const d2 = Number(sameMonthMatch[2]);
-    const m = SPANISH_MONTHS[sameMonthMatch[3]];
-    if (m !== undefined) {
-      const y = yearForMonth(m);
-      return {
-        start: checked(y,m,d1),
-        end: checked(y,m,d2),
-      };
-    }
-  }
-
-  return null;
-}
-
 function parseIsoUtcDate(iso: string): Date | null {
   const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
   if (!m) return null;
@@ -815,26 +756,9 @@ export function buildIcsCalendarContent(
   const parsedSemRange=parseSpanishDateRange(state.config.semesters[semesterId].dateRange,baseYear,semesterId);
   if(!parsedSemRange||parsedSemRange.start>parsedSemRange.end)throw new Error('Fechas del semestre no evaluables');
   const {start:semStartDate,end:semEndDate}=parsedSemRange;
-  // Monday of week 1 containing semStartDate (for week-number calculations when no explicit dates exist)
-  const startDow = semStartDate.getUTCDay();
-  const diffToMonday = startDow === 0 ? -6 : 1 - startDow;
-  const week1Monday = new Date(semStartDate.getTime() + diffToMonday * 86400000);
-
-  // Combine all holidays before determining complete Monday-Friday exclusions.
-  const holidays=new Set<number>();
-  const fullHolidayWeekMondays=new Set<number>();
-  for(const nt of state.config.nonTeachingPeriods??[]){
-    if(nt.semesterId!==semesterId)continue;
-    const a=parseIsoUtcDate(nt.startDate),b=parseIsoUtcDate(nt.endDate);
-    if(!a||!b||a>b)throw new Error('Periodo no lectivo inválido');
-    for(let t=Math.max(a.getTime(),week1Monday.getTime());t<=Math.min(b.getTime(),semEndDate.getTime());t+=86400000)holidays.add(t);
-  }
-  for(let t=week1Monday.getTime();t<=semEndDate.getTime();t+=7*86400000){if([0,1,2,3,4].every(n=>holidays.has(t+n*86400000)))fullHolidayWeekMondays.add(t);}
-  const getTeachingWeekMonday=(weekNum:number):Date=>{
-    let t=week1Monday.getTime(),count=0;
-    while(t<=semEndDate.getTime()+7*86400000){if(!fullHolidayWeekMondays.has(t)&&++count===weekNum)return new Date(t);t+=7*86400000;}
-    throw new Error('Semana lectiva fuera del calendario: '+weekNum);
-  };
+  // Misma regla de semanas y festivos que la pantalla «Calendario».
+  const calendar=buildCalendar(semStartDate,semEndDate,(state.config.nonTeachingPeriods??[]).filter(nt=>nt.semesterId===semesterId));
+  const {holidays,weekMonday:getTeachingWeekMonday}=calendar;
   const pad=(n:number)=>String(n).padStart(2,'0');
   const fmtDate=(d:Date,hour:number)=>{
     const minutes=Math.round(hour*60);if(!Number.isFinite(hour)||minutes<0||minutes>1440||Math.abs(hour*60-minutes)>1e-8)throw new Error('Hora inválida');

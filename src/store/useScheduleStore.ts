@@ -22,6 +22,7 @@ import {
   SemesterId,
   Subject,
 } from '../types/schedule';
+import { syncDates } from '../engine/teachingDates';
 
 const STORAGE_KEY = 'educ_horarios_ulpgc_state_v1';
 const SCENARIOS_STORAGE_KEY = 'educ_horarios_ulpgc_scenarios_v1';
@@ -269,8 +270,9 @@ export function useScheduleStore() {
   },[commit,initial,scenarioLoad]);
 
   const updateConfig = useCallback(
-    (patch: Partial<FacultyConfig>) => {
+    (patch: Partial<FacultyConfig>, dates: 'follow' | 'all' = 'follow') => {
       commit((prev) => {
+        const apply = (): AppState => {
         const nextConfig: FacultyConfig = { ...prev.config, ...patch };
         const validDaySet = new Set(nextConfig.activeDays);
         const validSlotSet = new Set(nextConfig.timeSlots.map((t) => t.id));
@@ -322,6 +324,10 @@ export function useScheduleStore() {
           courses: nextCourses,
           sessions: nextSessions,
         };
+        };
+        const next = apply();
+        // Si cambia el calendario, las fechas de los periodos le siguen.
+        return patch.semesters || patch.nonTeachingPeriods ? syncDates(prev, next, dates) : next;
       });
     },
     [commit]
@@ -874,6 +880,8 @@ export function useScheduleStore() {
     return extra.length ? persistScenarios([...scenarioRef.current, ...extra]) : true;
   }, [persistScenarios]);
 
+  const updatePeriodDates = useCallback(() => commit((prev) => syncDates(prev, prev, 'outdated')), [commit]);
+
   const resetToSeed = useCallback(() => {
     commit(() => createSeedState());
   }, [commit]);
@@ -912,6 +920,7 @@ export function useScheduleStore() {
     clearSessionsByScope,
     importFullState,
     mergeScenarios,
+    updatePeriodDates,
     applyGenericImport: (patch:ParsedImportPreview,base:AppState)=>commit(prev=>applyGenericImportIfCurrent(prev,base,patch)),
     applyDocumentary: (candidate:AppState,base:AppState)=>commit(prev=>prev===base&&validateState(candidate).valid?candidate:prev),
     resetToSeed,

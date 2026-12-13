@@ -21,6 +21,7 @@ import { sessionInTeachingWeek } from '../src/engine/academicCalendar';
 import { excludeRooms } from '../src/engine/generationLimits';
 import { prepareGenericImport } from '../src/engine/importAdmission';
 import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
+import { dateTexts, formatRange, outdatedDates, syncDates } from '../src/engine/teachingDates';
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
 
 interface TestResult {
@@ -746,6 +747,36 @@ runTest('Excel: cuadrante semanal de ida y vuelta', () => {
   assert.equal(result.sessions.length, state.sessions.length + 1 - edited.removedSessionIds!.length);
   assert.throws(() => parseSpreadsheetSheets('c.xlsx', [{ sheet: 'x', data: [['Franja', 'LUNES', 'MARTES', 'MIERCOLES'], ['8-10', 'Algo', '', '']] }], state, {}), /grupo/);
   return `${groups} cuadrantes sin cambios al resubirlos; edicion aplicada`;
+});
+
+runTest('Calendario: fechas de periodos derivadas de las semanas', () => {
+  const state = createSeedState();
+  assert.equal(dateTexts(state).length, 64);
+  // Los datos iniciales traen seis textos que difieren del cálculo; se avisa, no se cambian solos.
+  assert.equal(outdatedDates(state).length, 6);
+  const fixed = syncDates(state, state, 'outdated');
+  assert.equal(outdatedDates(fixed).length, 0);
+  return '64 textos; 6 difieren en los datos iniciales';
+});
+
+runTest('Calendario: diez cursos siguientes sin fechas heredadas ni fallos .ics', () => {
+  let previous = createSeedState();
+  for (let year = 2027; year <= 2036; year++) {
+    const draft = structuredClone(previous);
+    draft.config.academicYear = `${year}-${year + 1}`;
+    const weekday = (month: number, day: number, y: number, step: number) => {
+      let d = new Date(Date.UTC(y, month, day));
+      while (d.getUTCDay() % 6 === 0) d = new Date(d.getTime() + step * 86400000);
+      return d;
+    };
+    draft.config.semesters.S1.dateRange = formatRange(weekday(8, 9, year, 1), weekday(11, 22, year, -1));
+    draft.config.semesters.S2.dateRange = formatRange(weekday(1, 1, year + 1, 1), weekday(4, 24, year + 1, -1));
+    draft.config.nonTeachingPeriods = [];
+    previous = syncDates(previous, draft, 'all');
+    assert.equal(outdatedDates(previous).length, 0, `fechas heredadas en ${year}`);
+    for (const sem of ['S1', 'S2'] as const) for (const course of previous.courses) buildIcsCalendarContent(previous, sem, { type: 'course', id: course.id });
+  }
+  return '2027-2028 a 2036-2037';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

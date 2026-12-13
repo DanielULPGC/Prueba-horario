@@ -18,7 +18,11 @@ Los datos se guardan en el navegador de cada equipo, no en un servidor. No se co
 
 ## Curso nuevo
 
-En Inicio, **Preparar un curso nuevo** guarda el horario actual como versión, cambia el año y las fechas de los semestres y elimina incidencias, reservas y festivos del curso anterior. Después, añada los festivos y revise las fechas de los periodos en **Titulaciones y cursos**.
+En Inicio, **Preparar un curso nuevo** guarda el horario actual como versión, cambia el año y las fechas de los semestres y elimina incidencias, reservas y festivos del curso anterior. Las fechas propuestas son orientativas: confírmelas con el calendario oficial.
+
+## Calendario
+
+En **Calendario** se indican el inicio y el fin de cada semestre y los festivos. Con eso se numeran las 15 semanas lectivas (una semana entera sin clase no cuenta), se calculan las fechas de los periodos y se genera el archivo .ics. Las notas libres que citan fechas no se recalculan: la pantalla las enumera para revisarlas a mano.
 
 La página carga tipografías desde Google Fonts.
 

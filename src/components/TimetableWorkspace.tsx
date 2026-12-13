@@ -1106,7 +1106,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                             ? 'bg-white text-slate-900 shadow-xs font-semibold'
                             : enabled
                             ? 'text-slate-600 hover:text-slate-900'
-                            : 'text-slate-500 hover:text-slate-600'
+                            : 'text-slate-600 hover:text-slate-900'
                         }`}
                       >
                         {c.yearNumber}.º

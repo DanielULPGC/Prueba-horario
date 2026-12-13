@@ -1,11 +1,11 @@
 import { useMemo, useState } from 'react';
 import { validateScheduleIndependently } from '../engine/independentValidator';
-import { BarChart3, CalendarClock, CalendarPlus, CalendarRange, ChevronRight, Download, FileSpreadsheet, FileText, History, Sparkles, type LucideIcon } from 'lucide-react';
+import { BarChart3, CalendarClock, CalendarPlus, CalendarRange, CalendarDays, ChevronRight, Download, FileSpreadsheet, FileText, History, Sparkles, type LucideIcon } from 'lucide-react';
 import type { AppState, SemesterId } from '../types/schedule';
 import { CourseSelect } from './CourseSelect';
 import { BrandLogo } from './BrandLogo';
 
-export type HomeTarget = 'conflicts' | 'data' | 'incidents' | 'reservations' | 'pdf' | 'versions' | 'indicators';
+export type HomeTarget = 'conflicts' | 'data' | 'incidents' | 'reservations' | 'calendar' | 'pdf' | 'versions' | 'indicators';
 
 interface Props {
   state: AppState;
@@ -103,6 +103,7 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
           <Task icon={FileSpreadsheet} title="Cambiarlo con Excel" text="Descargar un grupo, editarlo y volver a subirlo." onClick={() => onNavigate('data')} />
           <Task icon={Sparkles} title="Generar una propuesta" text="Se revisa antes de aplicar nada." onClick={onGenerate} />
           <Task icon={CalendarClock} title="Anotar una incidencia" text="Suspensión, cambio de aula o recuperación de una semana." onClick={() => onNavigate('incidents')} />
+          <Task icon={CalendarDays} title="Revisar el calendario" text="Fechas del semestre, festivos y semanas lectivas." onClick={() => onNavigate('calendar')} />
           <Task icon={CalendarPlus} title="Reservar un aula" text="El generador respeta lo reservado." onClick={() => onNavigate('reservations')} />
         </Group>
         <Group title="Compartir y conservar">
