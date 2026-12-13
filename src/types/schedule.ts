@@ -149,7 +149,7 @@ export interface Subject {
   desdobladoRoomId?: string; // Optional specific room used only during desdoble sessions (e.g. Aula taller de plástica)
   professorId: string;
   professorByKind?: Partial<Record<SessionKind,string>>; // Explicit planning assignment per teaching mode
-  teamIds?: string[]; // Equipo docente; la primera persona es la responsable
+  teamIds?: string[]; // Equipo docente
   isElective: boolean;
   isMention?: boolean; // Parallel mention option (e.g. Musical vs Inglés in 3ºE/4ºE)
   sharedOfferKey?: string; // Links identical cross-group elective sessions so they share 1 room & 1 professor without conflict

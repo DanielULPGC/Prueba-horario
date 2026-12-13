@@ -116,6 +116,7 @@ export default function App() {
   const versionHistory = useVersions();
 
   const [activeNav, setActiveNav] = useState<NavSection>('home');
+  const [teacherFile, setTeacherFile] = useState<File | null>(null);
   const [semesterId, setSemesterId] = useState<SemesterId>('S1');
   const [degreeId, setDegreeId] = useState<string>(state.degrees[0]?.id ?? 'deg-edsoc');
   const [courseId, setCourseId] = useState<string>(state.courses[0]?.id ?? 'course-edsoc-1');
@@ -704,7 +705,7 @@ export default function App() {
               </div>
             }
           >
-            {activeNav === 'professors' && <TeacherImportPanel state={state} onCommit={p=>{if(teacherImportCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Lote docente incorporado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
+            {activeNav === 'professors' && <TeacherImportPanel state={state} incoming={teacherFile} onIncomingRead={()=>setTeacherFile(null)} onCommit={p=>{if(teacherImportCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Lote docente incorporado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
             {activeNav === 'professors' && <TeacherPlanningPanel state={state} semester={semesterId} onSemester={setSemesterId} onCommit={p=>{if(teacherAssignmentCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Asignación solicitada. Puedes deshacerla.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
             {(activeNav === 'degrees' ||
               activeNav === 'subjects' ||
@@ -779,6 +780,7 @@ export default function App() {
                 onResetSeed={store.resetToSeed}
                 onUndo={() => { store.undo(); showToast('Cambio deshecho.'); }}
                 onNotify={showToast}
+                onTeacherFile={(file) => { setTeacherFile(file); setActiveNav('professors'); }}
               />
             )}
 

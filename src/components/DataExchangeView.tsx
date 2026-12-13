@@ -1,3 +1,5 @@
+import {readWorkbook} from '../utils/readWorkbook';
+import {isTeacherFile} from '../engine/teacherImport';
 import { detectConflicts } from '../engine/conflictDetector';
 import {prepareGenericImport} from '../engine/importAdmission';
 import { CourseSelect } from './CourseSelect';
@@ -38,6 +40,7 @@ interface DataExchangeViewProps {
   onResetSeed: () => void;
   onNotify: (msg: string) => void;
   onUndo: () => void;
+  onTeacherFile: (file: File) => void;
 }
 
 export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
@@ -51,6 +54,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   onResetSeed,
   onNotify,
   onUndo,
+  onTeacherFile,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
@@ -73,6 +77,11 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
     setParseError(null);setApplied(null);
     setPreview(null);setCandidate(null);setPreviewBase(null);
     try {
+      // Los listados de profesorado van a su sitio: la pantalla Docentes.
+      if (file.size <= 1024 * 1024 && await readWorkbook(file).then(isTeacherFile).catch(() => false)) {
+        if (request === parseRequest.current) onTeacherFile(file);
+        return;
+      }
       const parsed = await parseSpreadsheetFile(file, state, {
         fallbackCourseId: targetCourseId || undefined,
         fallbackSemesterId: targetSemesterId,
@@ -85,7 +94,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
       setParseError(
         err instanceof Error
           ? err.message
-          : 'No se pudo leer el archivo seleccionado. Verifica que sea .xlsx o .csv válido.'
+          : 'No se pudo leer el archivo seleccionado. Verifica que sea .xlsx, .xls o .csv válido.'
       );
     } finally {
       e.target.value = '';
@@ -150,7 +159,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <input ref={fileInputRef} type="file" accept=".xlsx,.csv" onChange={handleSpreadsheetChange} className="hidden" />
+      <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleSpreadsheetChange} className="hidden" />
 
       <section className="bg-white border border-slate-200 border-t-4 border-t-[#005A8C] rounded-xl p-5 sm:p-7 space-y-5" aria-labelledby="excel-title">
         <div>

@@ -1,6 +1,6 @@
 import type {Professor,ScheduledSession,Subject} from '../types/schedule';
 
-/** Equipo docente de una asignatura. La primera persona es la responsable. */
+/** Equipo docente de una asignatura, en el orden en que se registró. */
 export function teamOf(subject:Subject|undefined):string[]{
   if(!subject)return [];
   return [...new Set([...(subject.teamIds??[]),subject.professorId,...Object.values(subject.professorByKind??{})].filter((x):x is string=>Boolean(x)))];

@@ -4,6 +4,7 @@ import {teacherProfile} from './teacherPlanning';
 import {detectConflicts} from './conflictDetector';
 import {semesterScopeErrors} from './semesterScope';
 import {teamOf} from './teachingTeam';
+import {isUlpgcTeaching,ulpgcTeachingRows} from './ulpgcTeaching';
 
 /** Plantilla principal: una fila por asignatura y persona. */
 export const TEAM_HEADERS=['oferta_id','codigo_asignatura','asignatura','grupo','semestre','docente','rol','modalidad','departamento'] as const;
@@ -167,7 +168,8 @@ export function previewTeacherImport(base:AppState,tables:TeacherTable[],semeste
   try{
     if(semesterScope!==undefined&&semesterScope!=='S1'&&semesterScope!=='S2')throw Error('Ámbito semestral inválido.');
     const check=validateState(base);if(!check.valid)throw Error(check.error);
-    const records=readTables(tables,p.warnings,p.errors);
+    const expanded=tables.map(t=>isUlpgcTeaching(t.rows)?{name:t.name,rows:ulpgcTeachingRows(base,t.rows,p.warnings)}:t);
+    const records=readTables(expanded,p.warnings,p.errors);
     // Las filas de la plantilla sin nombre no cuentan.
     p.rows=records.filter(r=>r.kind!=='team'||r.value.docente||r.value.docente_id).length;
     if(!p.rows&&!p.errors.length)throw Error('El fichero no contiene ningún nombre. Escriba al menos uno en la columna «docente».');
@@ -334,10 +336,18 @@ export function teamTemplateRows(state:AppState,degreeId?:string):string[][]{
       const team=teamOf(s);
       const row=(teacher:string,role:string,mode:string)=>[s.id,s.code??'',s.name,group,s.semesterId,teacher,role,mode,''];
       if(!team.length)return [row('','','')];
-      return team.flatMap((id,i)=>{
+      return team.flatMap(id=>{
         const modes=Object.entries(s.professorByKind??{}).filter(([,t])=>t===id).map(([k])=>k==='gran_grupo'?'gran grupo':k==='desdoblado'?'desdoble':'normal');
-        return (modes.length?modes:['']).map(mode=>row(names.get(id)??id,i===0&&team.length>1?'coordinación':'',mode));
+        return (modes.length?modes:['']).map(mode=>row(names.get(id)??id,team.length>1&&s.professorId===id?'coordinación':'',mode));
       });
     });
   return [[...TEAM_HEADERS],...rows];
+}
+
+/** ¿Es un fichero de profesorado (listado de la ULPGC o plantilla de equipos)? */
+export function isTeacherFile(sheets:{data:unknown[][]}[]):boolean{
+  return sheets.some(({data})=>{
+    const header=(data[0]??[]).map(v=>norm(String(v??'')));
+    return isUlpgcTeaching(data)||header.includes('oferta id')&&header.includes('docente');
+  });
 }

@@ -1,8 +1,9 @@
-import {useState} from 'react';
+import {useEffect,useRef,useState} from 'react';
+import {Upload} from 'lucide-react';
 import type {AppState} from '../types/schedule';
-import readXlsxFile from 'read-excel-file/browser';
+import {readWorkbook} from '../utils/readWorkbook';
 import writeXlsxFile from 'write-excel-file/browser';
-import {TEACHER_HEADERS,decodeCsv,parseTeacherCsv,previewTeacherImport,teacherImportCanApply,teamTemplateRows,type TeacherTable,type TeacherImportPreview} from '../engine/teacherImport';
+import {TEACHER_HEADERS,previewTeacherImport,teacherImportCanApply,teamTemplateRows,type TeacherTable,type TeacherImportPreview} from '../engine/teacherImport';
 
 function save(name:string,blob:Blob){
   const url=URL.createObjectURL(blob),a=document.createElement('a');
@@ -13,8 +14,9 @@ const saveHeader=(name:string,header:readonly string[])=>save(name,new Blob(['�
 const ADVANCED:Record<keyof typeof TEACHER_HEADERS,string>={teachers:'docentes',assignments:'encargo',availability:'disponibilidad'};
 const button='border border-slate-300 rounded-lg px-3 py-2 bg-white';
 
-export function TeacherImportPanel({state,onCommit}:{state:AppState;onCommit:(p:TeacherImportPreview)=>void}){
-  const [files,setFiles]=useState<File[]>([]),[preview,setPreview]=useState<TeacherImportPreview|null>(null);
+export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead}:{state:AppState;onCommit:(p:TeacherImportPreview)=>void;incoming?:File|null;onIncomingRead?:()=>void}){
+  const picker=useRef<HTMLInputElement>(null);
+  const [fileNames,setFileNames]=useState(''),[preview,setPreview]=useState<TeacherImportPreview|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[degree,setDegree]=useState('');
 
   async function template(){
@@ -27,28 +29,39 @@ export function TeacherImportPanel({state,onCommit}:{state:AppState;onCommit:(p:
     }catch(e){setError(e instanceof Error?e.message:String(e));}
   }
 
-  async function run(){
-    setBusy(true);setError('');setPreview(null);
+  async function run(selected:File[]){
+    if(!selected.length)return;
+    setBusy(true);setError('');setPreview(null);setFileNames(selected.map(f=>f.name).join(', '));
     try{
-      if(files.length>10||files.some(f=>f.size>1024*1024))throw Error('Seleccione de 1 a 10 archivos de hasta 1 MiB cada uno.');
+      if(selected.length>10||selected.some(f=>f.size>1024*1024))throw Error('Seleccione de 1 a 10 archivos de hasta 1 MiB cada uno.');
       const tables:TeacherTable[]=[];
-      for(const file of files){
-        const name=file.name.toLowerCase();
-        if(name.endsWith('.csv'))tables.push({name:file.name,rows:parseTeacherCsv(decodeCsv(await file.arrayBuffer()))});
-        else if(name.endsWith('.xlsx'))for(const sheet of await readXlsxFile(file))tables.push({name:`${file.name} · ${sheet.sheet}`,rows:sheet.data});
-        else throw Error(`${file.name}: formato no admitido. Guarde el fichero como .xlsx o .csv.`);
-      }
+      for(const file of selected)for(const sheet of await readWorkbook(file))tables.push({name:`${file.name} · ${sheet.sheet}`,rows:sheet.data});
       setPreview(previewTeacherImport(state,tables));
     }catch(e){setError(e instanceof Error?e.message:String(e));}
     finally{setBusy(false);}
   }
 
+  // Archivo recibido desde «Excel y respaldo»: se previsualiza aquí directamente.
+  useEffect(()=>{
+    if(!incoming)return;
+    void run([incoming]);onIncomingRead?.();
+  },[incoming]); // eslint-disable-line react-hooks/exhaustive-deps
+
   const skipped=preview?.errors.length??0;
   return <section className="bg-white border rounded-xl p-4 mb-4 space-y-3">
     <h2 className="font-bold text-lg">Importación masiva del profesorado</h2>
-    <ol className="list-decimal pl-5 text-sm space-y-1">
+    <div className="flex flex-wrap items-center gap-3">
+      <button type="button" className="inline-flex items-center gap-2 min-h-11 bg-sky-800 text-white font-semibold rounded-lg px-4 py-2 disabled:opacity-40" disabled={busy} onClick={()=>picker.current?.click()}>
+        <Upload className="w-4 h-4" aria-hidden="true"/>{busy?'Comprobando…':'Subir listado de profesorado'}
+      </button>
+      <input ref={picker} type="file" multiple accept=".xls,.xlsx,.csv" className="hidden" aria-label="Archivos de profesorado"
+        onChange={e=>{const selected=Array.from(e.target.files??[]);e.target.value='';void run(selected);}}/>
+      <span className="text-sm text-slate-600">{fileNames||'Listado oficial (.xls) o plantilla (.xlsx, .csv). Puede elegir varios.'}</span>
+    </div>
+    <p className="text-sm">Se muestra una vista previa; no se cambia nada hasta pulsar <strong>Importar</strong>.</p>
+    <details className="text-sm"><summary className="cursor-pointer">Sin listado oficial: rellenar la plantilla</summary><ol className="list-decimal pl-5 space-y-1 my-2">
       <li>Descargue la plantilla: ya contiene todas las asignaturas.</li>
-      <li>Escriba el nombre en la columna <strong>docente</strong>. Para un <strong>equipo docente</strong>, repita la fila o separe los nombres con «/». La primera persona, o la marcada como «coordinación» en <strong>rol</strong>, es la responsable.</li>
+      <li>Escriba el nombre en la columna <strong>docente</strong>. Para un <strong>equipo docente</strong>, repita la fila o separe los nombres con «/». Escriba «coordinación» en <strong>rol</strong> solo si procede.</li>
       <li>Si cada persona imparte una parte, indique «gran grupo» o «desdoble» en <strong>modalidad</strong>. Las filas que deje vacías no cambian nada.</li>
     </ol>
     <div className="flex flex-wrap items-end gap-2">
@@ -60,19 +73,19 @@ export function TeacherImportPanel({state,onCommit}:{state:AppState;onCommit:(p:
       </label>
       <button type="button" className={button} onClick={template}>Descargar plantilla (Excel)</button>
     </div>
-    <label className="block">Archivos (.xlsx o .csv)
-      <input type="file" multiple accept=".csv,.xlsx" disabled={busy} className="block" onChange={e=>{setFiles(Array.from(e.target.files??[]));setPreview(null);setError('')}}/>
-    </label>
-    <button type="button" className={button+' disabled:opacity-40'} disabled={busy||!files.length} onClick={run}>{busy?'Comprobando…':'Previsualizar'}</button>
+    </details>
     {error&&<p role="alert" className="text-red-700">{error}</p>}
     {preview&&<div aria-live="polite" className="space-y-2">
       <p className="font-semibold">Filas con datos: {preview.rows} · Docentes nuevos: {preview.newTeachers} · Asignaturas: {preview.assignments.length} · Sesiones con docente: {preview.changedSessions} · Franjas de disponibilidad: {preview.newAvailability}</p>
-      {preview.newTeacherNames.length>0&&<p className="text-sm">Docentes nuevos (compruebe que no haya duplicados): {preview.newTeacherNames.join(', ')}.</p>}
       {skipped>0&&<div className="text-red-700 text-sm"><p className="font-semibold">{skipped} {skipped===1?'fila con error, que no se importa':'filas con error, que no se importan'}:</p>{preview.errors.slice(0,100).map((x,i)=><p key={i}>{x}</p>)}</div>}
       {preview.warnings.length>0&&<details className="text-sm" open={preview.warnings.length<6}><summary className="cursor-pointer">{preview.warnings.length} {preview.warnings.length===1?'aviso (no impide importar)':'avisos (no impiden importar)'}</summary>{preview.warnings.slice(0,100).map((x,i)=><p key={i}>{x}</p>)}</details>}
-      {preview.assignments.length>0&&<ul className="text-sm">{preview.assignments.slice(0,50).map(a=><li key={a.offerId}>{a.semester} · {a.name} · {a.group}: <strong>{a.teachers.join(' / ')}</strong></li>)}</ul>}
-      {preview.assignments.length>50&&<p className="text-xs">Se muestran 50 de {preview.assignments.length} asignaturas; se aplican todas.</p>}
+      {preview.candidate===preview.base&&!skipped&&<p className="text-sm font-semibold">No hay nada nuevo que importar: este profesorado ya está registrado.</p>}
       <button type="button" className="bg-sky-800 text-white rounded-lg px-3 py-2 disabled:opacity-40" disabled={!teacherImportCanApply(preview,state)} onClick={()=>{if(confirm(skipped?`¿Importar lo correcto y omitir ${skipped} filas con error?`:'¿Importar el profesorado?')){onCommit(preview);setPreview(null);}}}>Importar</button>
+      {preview.newTeacherNames.length>0&&<details className="text-sm" open={preview.newTeacherNames.length<12}><summary className="cursor-pointer">Docentes nuevos: {preview.newTeacherNames.length} (compruebe que no haya duplicados)</summary><p>{preview.newTeacherNames.join(', ')}.</p></details>}
+      {preview.assignments.length>0&&<details className="text-sm" open={preview.assignments.length<12}><summary className="cursor-pointer">Profesorado por asignatura y grupo ({preview.assignments.length})</summary>
+        <ul>{preview.assignments.slice(0,100).map(a=><li key={a.offerId}>{a.semester} · {a.name} · {a.group}: <strong>{a.teachers.join(' / ')}</strong></li>)}</ul>
+        {preview.assignments.length>100&&<p className="text-xs">Se muestran 100 de {preview.assignments.length}; se aplican todas.</p>}
+      </details>}
     </div>}
     <details className="text-sm"><summary className="cursor-pointer">Disponibilidad horaria y formato avanzado</summary>
       <p className="my-2">Cabeceras para cargar por separado los datos de docentes, el encargo y la disponibilidad.</p>

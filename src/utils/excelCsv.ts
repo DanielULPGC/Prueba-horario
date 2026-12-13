@@ -1,3 +1,4 @@
+import {readXls} from './xlsLegacy';
 import {sessionInvolves,teacherLabel,teamOf} from '../engine/teachingTeam';
 import {sessionTeachingRange} from '../engine/academicCalendar';
 import { resolveUlpgcSubjectCode } from '../data/ulpgcSubjectCodes';
@@ -453,8 +454,8 @@ function isMatrixSheet(matrix: unknown[][]): {
 export async function parseSpreadsheetFile(file:File,currentState:AppState,options?:SmartImportOptions):Promise<ParsedImportPreview>{
   if(file.size>MAX_UPLOAD_BYTES)throw new Error('El archivo supera el límite de seguridad de 5 MB.');
   const name=file.name.toLowerCase();
-  if(!name.endsWith('.csv')&&!name.endsWith('.xlsx'))throw new Error('Formato no admitido: use CSV o XLSX.');
-  const sheets=name.endsWith('.csv')?[{sheet:'csv',data:parseCsvText(await file.text())}]:await readXlsxFile(file);
+  if(!/\.(csv|xlsx|xls)$/.test(name))throw new Error('Formato no admitido: use CSV, XLSX o XLS.');
+  const sheets=name.endsWith('.csv')?[{sheet:'csv',data:parseCsvText(await file.text())}]:name.endsWith('.xls')?readXls(await file.arrayBuffer()):await readXlsxFile(file);
   return parseSpreadsheetSheets(file.name,sheets,currentState,options);
 }
 
