@@ -18,6 +18,7 @@ import {
   GenerationReport,
   SemesterId,
   SolverProgress, PriorityProfile } from '../types/schedule';
+import { Dialog } from './Dialog';
 
 interface AutoGenerateModalProps {
   state: AppState;
@@ -105,7 +106,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+    <Dialog onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
       <div
         className="w-full max-w-4xl bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
         role="dialog"
@@ -169,7 +170,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
                   }`}
                 >
                   <div className="text-xs font-semibold text-slate-900">{item.title}</div>
-                  <div className="text-[11px] text-slate-500 mt-0.5 truncate">{item.desc}</div>
+                  <div className="text-[11px] text-slate-600 mt-0.5 truncate">{item.desc}</div>
                 </button>
               ))}
             </div>
@@ -533,6 +534,6 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

@@ -17,6 +17,7 @@ import {
 } from '../types/schedule';
 import { computeScheduleMetrics, detectConflicts } from '../engine/conflictDetector';
 import { compareWeeklyQuality } from '../engine/weeklyQuality';
+import { Dialog } from './Dialog';
 
 interface ScenarioComparatorModalProps {
   state: AppState;
@@ -160,7 +161,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
+    <Dialog onClose={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 backdrop-blur-[1px] p-4">
       <div
         className="w-full max-w-3xl bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]"
         role="dialog"
@@ -256,7 +257,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
                 Escenario A (Referencia)
               </label>
-              <select
+              <select aria-label="Escenario A (referencia)"
                 value={scenarioAId}
                 onChange={(e) => setScenarioAId(e.target.value)}
                 className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg"
@@ -274,7 +275,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
               <label className="block text-[11px] font-semibold uppercase tracking-wide text-slate-500 mb-1">
                 Escenario B (Alternativa a comparar)
               </label>
-              <select
+              <select aria-label="Escenario B (alternativa)"
                 value={scenarioBId}
                 onChange={(e) => setScenarioBId(e.target.value)}
                 className="w-full px-3 py-2 text-xs font-medium bg-white border border-slate-300 rounded-lg"
@@ -418,6 +419,6 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
           )}
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

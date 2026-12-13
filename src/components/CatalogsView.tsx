@@ -30,6 +30,7 @@ import {
   getProfessorSemesterHoursMap,
   getRoomSemesterHoursMap,
 } from '../engine/conflictDetector';
+import { Dialog } from './Dialog';
 
 export type CatalogSection = 'degrees' | 'subjects' | 'rooms' | 'professors';
 
@@ -704,7 +705,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
         {/* Modal: Edit Degree */}
         {editingDegree && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <Dialog onClose={() => setEditingDegree(null)} role="dialog" aria-modal="true" aria-label="Datos de la titulación" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
             <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-xl p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900">Datos de la titulación</h3>
@@ -712,6 +713,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   type="button"
                   onClick={() => setEditingDegree(null)}
                   className="p-1 text-slate-500 hover:text-slate-900"
+                  aria-label="Cerrar"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -785,12 +787,12 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </Dialog>
         )}
 
         {/* Modal: Edit Course */}
         {editingCourse && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <Dialog onClose={() => setEditingCourse(null)} role="dialog" aria-modal="true" aria-label="Configurar curso" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
             <div className="w-full max-w-2xl bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900">
@@ -800,6 +802,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   type="button"
                   onClick={() => setEditingCourse(null)}
                   className="p-1 text-slate-500 hover:text-slate-900"
+                  aria-label="Cerrar"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1317,7 +1320,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </Dialog>
         )}
       </div>
     );
@@ -1504,7 +1507,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
         {/* Modal: Edit Subject */}
         {editingSubject && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <Dialog onClose={() => setEditingSubject(null)} role="dialog" aria-modal="true" aria-label="Ficha de asignatura" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
             <div className="w-full max-w-xl bg-white border border-slate-200 rounded-xl shadow-xl overflow-hidden flex flex-col max-h-[90vh]">
               
               <div className="px-6 py-4 border-b border-slate-200 flex items-center justify-between">
@@ -1513,6 +1516,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   type="button"
                   onClick={() => setEditingSubject(null)}
                   className="p-1 text-slate-500 hover:text-slate-900"
+                  aria-label="Cerrar"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1854,7 +1858,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </Dialog>
         )}
       </div>
     );
@@ -1954,7 +1958,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
         {/* Modal: Edit Room */}
         {editingRoom && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+          <Dialog onClose={() => setEditingRoom(null)} role="dialog" aria-modal="true" aria-label="Datos del aula" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
             <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-xl p-6 space-y-4">
               <div className="flex items-center justify-between">
                 <h3 className="text-sm font-bold text-slate-900">Datos del aula</h3>
@@ -1962,6 +1966,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   type="button"
                   onClick={() => setEditingRoom(null)}
                   className="p-1 text-slate-500 hover:text-slate-900"
+                  aria-label="Cerrar"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -2057,7 +2062,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 </button>
               </div>
             </div>
-          </div>
+          </Dialog>
         )}
       </div>
     );
@@ -2322,7 +2327,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
       {/* Modal: Edit Professor */}
       {editingProf && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
+        <Dialog onClose={() => setEditingProf(null)} role="dialog" aria-modal="true" aria-label="Ficha del docente" className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/40 p-4">
           <div className="w-full max-w-md bg-white border border-slate-200 rounded-xl shadow-xl p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h3 className="text-sm font-bold text-slate-900">Ficha del docente</h3>
@@ -2330,6 +2335,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 type="button"
                 onClick={() => setEditingProf(null)}
                 className="p-1 text-slate-500 hover:text-slate-900"
+                aria-label="Cerrar"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2402,7 +2408,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
               </button>
             </div>
           </div>
-        </div>
+        </Dialog>
       )}
     </div>
   );

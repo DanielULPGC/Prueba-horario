@@ -9,6 +9,7 @@ import {
   X,
 } from 'lucide-react';
 import { AppState, ROOM_TYPE_LABELS, SemesterId } from '../types/schedule';
+import { Dialog } from './Dialog';
 
 export type QuickSearchSelection =
   | { type: 'course'; degreeId: string; courseId: string }
@@ -189,7 +190,8 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
   };
 
   return (
-    <div
+    <Dialog
+      onClose={onClose}
       className="fixed inset-0 z-50 flex items-start justify-center bg-slate-900/40 backdrop-blur-[1px] pt-16 sm:pt-24 px-4"
       onClick={onClose}
     >
@@ -255,7 +257,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
                         <div className="text-xs font-semibold text-slate-900 truncate">
                           {hit.title}
                         </div>
-                        <div className="text-[11px] text-slate-500 truncate">{hit.subtitle}</div>
+                        <div className="text-[11px] text-slate-600 truncate">{hit.subtitle}</div>
                       </div>
                     </div>
                     {isSelected && (
@@ -276,6 +278,6 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           <span className="font-mono tabular-nums">{results.length} resultados</span>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

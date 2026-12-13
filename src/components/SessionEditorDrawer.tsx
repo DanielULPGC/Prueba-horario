@@ -27,6 +27,7 @@ import {
   getSuggestedFreeSlots,
   weekRangesOverlap,
 } from '../engine/conflictDetector';
+import { Dialog } from './Dialog';
 
 interface SessionEditorDrawerProps {
   state: AppState;
@@ -390,7 +391,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
   }, [course, semesterId, effectivePeriodId, state.config.activeDays]);
 
   return (
-    <div className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 backdrop-blur-[1px]">
+    <Dialog onClose={onClose} className="fixed inset-0 z-50 flex justify-end bg-slate-900/30 backdrop-blur-[1px]">
       <div
         className="w-full max-w-md bg-white h-full border-l border-slate-200 flex flex-col shadow-xl"
         role="dialog"
@@ -431,7 +432,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Asignatura
                 </label>
-                <select
+                <select aria-label="Asignatura"
                   value={subjectId}
                   onChange={(e) => handleSubjectChange(e.target.value)}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#005A8C]/25 focus:border-[#005A8C]"
@@ -510,7 +511,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">Día</label>
-                  <select
+                  <select aria-label="Día"
                     value={selectedDay}
                     onChange={(e) => setSelectedDay(e.target.value as DayId)}
                     className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#005A8C]/25 focus:border-[#005A8C]"
@@ -525,7 +526,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
 
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1.5">Franja</label>
-                  <select
+                  <select aria-label="Franja"
                     value={selectedSlotId}
                     onChange={(e) => setSelectedSlotId(e.target.value)}
                     className="w-full px-3 py-2 text-sm font-mono tabular-nums bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#005A8C]/25 focus:border-[#005A8C]"
@@ -561,7 +562,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
                 <label className="block text-xs font-medium text-slate-700 mb-1.5">
                   Aula asignada
                 </label>
-                <select
+                <select aria-label="Aula asignada"
                   value={roomId}
                   onChange={(e) => setRoomId(e.target.value)}
                   className="w-full px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#005A8C]/25 focus:border-[#005A8C]"
@@ -580,7 +581,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
                   Docente ({DAY_LABELS[selectedDay]} ·{' '}
                   <span className="font-mono tabular-nums">{selectedSlotId}</span>)
                 </label>
-                <select
+                <select aria-label="Docente"
                   value={professorId}
                   onChange={(e) => setProfessorId(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-[#005A8C]/25 focus:border-[#005A8C]"
@@ -827,6 +828,6 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
           </div>
         </div>
       </div>
-    </div>
+    </Dialog>
   );
 };

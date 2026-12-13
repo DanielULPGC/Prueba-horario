@@ -50,6 +50,8 @@ import { HomeView } from './components/HomeView';
 import { useWeeklyLedgers } from './store/useWeeklyLedgers';
 import { useVersions } from './store/useVersions';
 import type { Version } from './engine/versionHistory';
+import { Dialog } from './components/Dialog';
+import { ErrorBoundary } from './components/ErrorBoundary';
 
 const AutoGenerateModal = lazy(() =>
   import('./components/AutoGenerateModal').then((m) => ({ default: m.AutoGenerateModal }))
@@ -430,7 +432,7 @@ export default function App() {
 
       {/* Mobile Navigation Overlay */}
       {mobileMenuOpen && (
-        <div className="no-print fixed inset-0 z-50 md:hidden flex">
+        <Dialog onClose={() => setMobileMenuOpen(false)} role="dialog" aria-modal="true" aria-label="Menú" className="no-print fixed inset-0 z-50 md:hidden flex">
           <div
             className="fixed inset-0 bg-slate-900/40"
             onClick={() => setMobileMenuOpen(false)}
@@ -490,7 +492,7 @@ export default function App() {
               })}
             </nav>
           </aside>
-        </div>
+        </Dialog>
       )}
 
       {/* Main Content Column */}
@@ -659,6 +661,7 @@ export default function App() {
             </>
           )}
 
+          <ErrorBoundary key={activeNav}>
           <Suspense
             fallback={
               <div className="bg-white border border-slate-200 rounded-xl px-6 py-10 text-center text-xs text-slate-500">
@@ -749,11 +752,13 @@ export default function App() {
               />
             )}
           </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
 
       {/* Auto-Generate Modal (Background Web Worker) */}
       {showAutoGenModal && (
+        <ErrorBoundary overlay>
         <Suspense fallback={null}>
           <AutoGenerateModal
             state={state}
@@ -786,6 +791,7 @@ export default function App() {
             }}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Global Quick Search Modal (Ctrl/Cmd + K) */}
@@ -799,6 +805,7 @@ export default function App() {
 
       {/* Scenario Comparator Modal (Escenario A vs B) */}
       {showScenarioModal && (
+        <ErrorBoundary overlay>
         <Suspense fallback={null}>
           <ScenarioComparatorModal
             state={state}
@@ -815,6 +822,7 @@ export default function App() {
             onClose={() => setShowScenarioModal(false)}
           />
         </Suspense>
+        </ErrorBoundary>
       )}
 
       {/* Subtle Toast Notification */}
