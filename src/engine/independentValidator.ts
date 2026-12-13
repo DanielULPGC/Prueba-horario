@@ -60,6 +60,7 @@ export function validateScheduleIndependently(state: AppState, semester: Semeste
     const [start,end]=range;
     if(!Number.isInteger(start)||!Number.isInteger(end)||start<1||end>15||start>end){error('INVALID_WEEKS',[s],'Semanas inválidas');continue;}
     if(sub.requiredRoomType!=='ordinaria'&&room.type!==sub.requiredRoomType)error('ROOM_TYPE',[s],'Tipo de aula incompatible');
+    if(sub.professorByKind?.[s.kind]!==undefined&&sub.professorByKind[s.kind]!==s.professorId)error('TEACHING_ASSIGNMENT',[s],'Docente distinto al encargo explícito de la modalidad');
     if(!s.professorId)result.unassignedProfessorSessions++;
     if(p){for(const x of state.config.timeSlots)if(p.availability[`${s.day}__${x.id}`]==='no_disponible'&&from<x.endHour*60&&x.startHour*60<to)error('TEACHER_UNAVAILABLE',[s],'Disponibilidad docente incompatible');}
     const choice=Boolean(sub.isElective||sub.isMention);

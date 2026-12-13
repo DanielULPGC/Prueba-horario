@@ -565,6 +565,7 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
       bySharedOfferSlot.set(kShared, shList);
     }
 
+    const expectedProfessor=sub?.professorByKind?.[ses.kind]??sub?.professorId;
     // 8. Broken professor reference, missing professor on a subject with a real titular, or mismatch against titular
     if (ses.professorId && !prof) {
       conflicts.push({
@@ -580,8 +581,8 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
         title: 'Docente no encontrado en catálogo',
         detail: `${sub?.name ?? 'Asignatura'} (${course?.fullTitle ?? ''}) el ${DAY_LABELS[ses.day]} ${ses.slotId} referencia a un docente que ya no existe en el catálogo.`,
       });
-    } else if (!ses.professorId && sub && Boolean(sub.professorId)) {
-      const titular = profMap.get(sub.professorId);
+    } else if (!ses.professorId && sub && Boolean(expectedProfessor)) {
+      const titular = profMap.get(expectedProfessor!);
       conflicts.push({
         id: `prof-unassigned-${ses.id}`,
         type: 'professor_unassigned',
@@ -593,10 +594,10 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
         courseId: ses.courseId,
         subjectId: ses.subjectId,
         title: 'Bloque sin docente asignado',
-        detail: `${sub.name} (${course?.fullTitle ?? ''}) el ${DAY_LABELS[ses.day]} ${ses.slotId} no tiene docente asignado, aunque la asignatura tiene titular (${titular?.name ?? sub.professorId}).`,
+        detail: `${sub.name} (${course?.fullTitle ?? ''}) el ${DAY_LABELS[ses.day]} ${ses.slotId} no tiene docente asignado, aunque la asignatura tiene titular (${titular?.name ?? expectedProfessor}).`,
       });
-    } else if (prof && sub && sub.professorId && ses.professorId !== sub.professorId) {
-      const titular = profMap.get(sub.professorId);
+    } else if (prof && sub && expectedProfessor && ses.professorId !== expectedProfessor) {
+      const titular = profMap.get(expectedProfessor!);
       conflicts.push({
         id: `prof-sub-mismatch-${ses.id}`,
         type: 'professor_subject_mismatch',
@@ -609,7 +610,7 @@ export function detectConflicts(state: AppState, semesterFilter?: SemesterId): C
         subjectId: ses.subjectId,
         professorId: ses.professorId,
         title: 'Docente distinto al titular de la asignatura',
-        detail: `${sub.name} (${course?.fullTitle ?? ''}) el ${DAY_LABELS[ses.day]} ${ses.slotId} tiene asignado a ${prof.name}, pero el titular configurado en la asignatura es ${titular?.name ?? sub.professorId}.`,
+        detail: `${sub.name} (${course?.fullTitle ?? ''}) el ${DAY_LABELS[ses.day]} ${ses.slotId} tiene asignado a ${prof.name}, pero el titular configurado en la asignatura es ${titular?.name ?? expectedProfessor}.`,
       });
     }
   }

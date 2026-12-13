@@ -236,6 +236,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Facultad</label>
               <input
+                aria-label="Facultad"
                 type="text"
                 value={state.config.facultyName}
                 onChange={(e) => onUpdateConfig({ facultyName: e.target.value })}
@@ -245,6 +246,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
             <div>
               <label className="block text-xs font-medium text-slate-700 mb-1">Universidad</label>
               <input
+                aria-label="Universidad"
                 type="text"
                 value={state.config.universityName}
                 onChange={(e) => onUpdateConfig({ universityName: e.target.value })}
@@ -256,6 +258,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 Curso académico
               </label>
               <input
+                aria-label="Curso académico"
                 type="text"
                 value={state.config.academicYear}
                 onChange={(e) => onUpdateConfig({ academicYear: e.target.value })}
@@ -272,6 +275,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   <div className="text-xs font-semibold text-slate-800">{sem.name}</div>
                   <div className="grid grid-cols-2 gap-2">
                     <input
+                      aria-label="Rango de fechas"
                       type="text"
                       value={sem.dateRange}
                       onChange={(e) =>
@@ -286,6 +290,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg focus:outline-none focus:border-[#005A8C]"
                     />
                     <input
+                      aria-label="SEMANA 1-15"
                       type="text"
                       value={sem.weeksLabel}
                       onChange={(e) =>
@@ -348,7 +353,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => removeTimeSlot(slot.id)}
-                        className="text-slate-400 hover:text-red-600"
+                        className="text-slate-500 hover:text-red-600"
                         aria-label={`Quitar franja ${slot.label}`}
                       >
                         <X className="w-3 h-3" />
@@ -428,7 +433,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     <button
                       type="button"
                       onClick={() => removeNonTeachingPeriod(ntp.id)}
-                      className="p-1 text-slate-400 hover:text-red-700 rounded"
+                      className="p-1 text-slate-500 hover:text-red-700 rounded"
                       aria-label={`Eliminar festivo ${ntp.label}`}
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -444,6 +449,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Semestre
                 </label>
                 <select
+                  aria-label="Semestre"
                   value={newHolidaySem}
                   onChange={(e) => setNewHolidaySem(e.target.value as SemesterId)}
                   className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
@@ -457,6 +463,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Motivo / Festividad
                 </label>
                 <input
+                  aria-label="Motivo / Festividad"
                   type="text"
                   value={newHolidayLabel}
                   onChange={(e) => setNewHolidayLabel(e.target.value)}
@@ -469,6 +476,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Desde
                 </label>
                 <input
+                  aria-label="Desde"
                   type="date"
                   value={newHolidayStart}
                   onChange={(e) => setNewHolidayStart(e.target.value)}
@@ -480,6 +488,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Hasta
                 </label>
                 <input
+                  aria-label="Hasta"
                   type="date"
                   value={newHolidayEnd}
                   min={newHolidayStart || undefined}
@@ -585,7 +594,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       <button
                         type="button"
                         onClick={() => onDeleteDegree(deg.id)}
-                        className="p-1.5 text-slate-400 hover:text-red-700 rounded-lg hover:bg-red-50"
+                        className="p-1.5 text-slate-500 hover:text-red-700 rounded-lg hover:bg-red-50"
                         aria-label="Eliminar titulación"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
@@ -642,7 +651,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                     {crs.semesters.S1.days.length} días
                                   </>
                                 ) : (
-                                  <span className="text-slate-400">Sin docencia en tabla</span>
+                                  <span className="text-slate-500">Sin docencia en tabla</span>
                                 )}
                               </td>
                               <td className="px-4 py-3 text-slate-600">
@@ -656,7 +665,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                     {crs.semesters.S2.days.length} días
                                   </>
                                 ) : (
-                                  <span className="text-slate-400">Prácticas / Sin tabla</span>
+                                  <span className="text-slate-500">Prácticas / Sin tabla</span>
                                 )}
                               </td>
                               <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
@@ -674,7 +683,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                   <button
                                     type="button"
                                     onClick={() => onDeleteCourse(crs.id)}
-                                    className="p-1 text-slate-400 hover:text-red-700 rounded-md"
+                                    className="p-1 text-slate-500 hover:text-red-700 rounded-md"
                                     aria-label="Eliminar curso"
                                   >
                                     <Trash2 className="w-3.5 h-3.5" />
@@ -702,7 +711,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingDegree(null)}
-                  className="p-1 text-slate-400 hover:text-slate-900"
+                  className="p-1 text-slate-500 hover:text-slate-900"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -713,6 +722,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     Nombre oficial (para portada PDF)
                   </label>
                   <input
+                    aria-label="Nombre oficial (para portada PDF)"
                     type="text"
                     value={editingDegree.name}
                     onChange={(e) =>
@@ -727,6 +737,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Nombre corto
                     </label>
                     <input
+                      aria-label="Nombre corto"
                       type="text"
                       value={editingDegree.shortName}
                       onChange={(e) =>
@@ -738,6 +749,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Código</label>
                     <input
+                      aria-label="Código"
                       type="text"
                       value={editingDegree.code}
                       onChange={(e) =>
@@ -787,7 +799,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingCourse(null)}
-                  className="p-1 text-slate-400 hover:text-slate-900"
+                  className="p-1 text-slate-500 hover:text-slate-900"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -797,6 +809,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Nº curso</label>
                     <input
+                      aria-label="Nº curso"
                       type="number"
                       min={1}
                       max={6}
@@ -815,6 +828,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Etiqueta índice
                     </label>
                     <input
+                      aria-label="Etiqueta índice"
                       type="text"
                       value={editingCourse.label}
                       onChange={(e) =>
@@ -828,6 +842,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Título cabecera
                     </label>
                     <input
+                      aria-label="Título cabecera"
                       type="text"
                       value={editingCourse.fullTitle}
                       onChange={(e) =>
@@ -841,6 +856,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Matrícula (est.)
                     </label>
                     <input
+                      aria-label="Matrícula (est.)"
                       type="number"
                       min={0}
                       step={1}
@@ -896,6 +912,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                 Aula base ordinaria
                               </label>
                               <select
+                                aria-label="Aula base ordinaria"
                                 value={cfg.defaultRoomId}
                                 onChange={(e) => updateSem({ defaultRoomId: e.target.value })}
                                 className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
@@ -966,7 +983,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                             {hasParallel && (
                               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                                 {[0, 1].map((idx) => (
-                                  <select
+                                  <select aria-label={`Aula paralela ${idx + 1}`}
                                     key={idx}
                                     value={cfg.parallelRoomIds?.[idx] ?? ''}
                                     onChange={(e) => {
@@ -1072,6 +1089,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                             Título de cabecera
                                           </label>
                                           <input
+                                            aria-label="Título de cabecera"
                                             type="text"
                                             value={wp.title ?? ''}
                                             onChange={(e) =>
@@ -1086,6 +1104,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                             Aula cabecera (opcional)
                                           </label>
                                           <input
+                                            aria-label="Aula cabecera (opcional)"
                                             type="text"
                                             value={wp.roomLabel ?? ''}
                                             onChange={(e) =>
@@ -1105,6 +1124,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                             Sem. inicio
                                           </label>
                                           <input
+                                            aria-label="Sem. inicio"
                                             type="number"
                                             min={1}
                                             max={15}
@@ -1129,6 +1149,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                             Sem. fin
                                           </label>
                                           <input
+                                            aria-label="Sem. fin"
                                             type="number"
                                             min={wp.startWeek}
                                             max={15}
@@ -1151,6 +1172,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                                             Fechas reales (para PDF e ICS)
                                           </label>
                                           <input
+                                            aria-label="Fechas reales (para PDF e ICS)"
                                             type="text"
                                             value={wp.weeksSubLabel ?? ''}
                                             onChange={(e) =>
@@ -1237,6 +1259,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
 
                                       <div>
                                         <input
+                                          aria-label="Nota al pie específica del tramo (opcional)"
                                           type="text"
                                           value={wp.footnote ?? ''}
                                           onChange={(e) =>
@@ -1260,6 +1283,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                               Nota al pie del cuadrante (opcional, ej. fechas de desdobles)
                             </label>
                             <input
+                              aria-label="Nota al pie del cuadrante (opcional, ej. fechas de desdobles)"
                               type="text"
                               value={cfg.footnote ?? ''}
                               onChange={(e) => updateSem({ footnote: e.target.value })}
@@ -1329,8 +1353,9 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="flex flex-wrap items-center gap-2.5 flex-1">
             <div className="relative min-w-[220px] flex-1 max-w-sm">
-              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+              <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
               <input
+                aria-label="Buscar por nombre o código ULPGC (ej. 46300)..."
                 type="text"
                 value={subjectSearch}
                 onChange={(e) => setSubjectSearch(e.target.value)}
@@ -1339,7 +1364,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
               />
             </div>
 
-            <select
+            <select aria-label="Filtrar asignaturas por titulación"
               value={subjectDegreeFilter}
               onChange={(e) => setSubjectDegreeFilter(e.target.value)}
               className="px-3 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
@@ -1436,7 +1461,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           <span className="font-mono">{sub.semesterId}</span>
                         </td>
                         <td className="px-4 py-3 text-slate-700 whitespace-nowrap">
-                          {prof?.name ?? <span className="text-slate-400">Sin asignar</span>}
+                          {prof?.name ?? <span className="text-slate-500">Sin asignar</span>}
                         </td>
                         <td className="px-4 py-3 text-slate-600">
                           {[
@@ -1462,7 +1487,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteSubject(sub.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-700 rounded-md"
+                            className="p-1.5 text-slate-500 hover:text-red-700 rounded-md"
                             aria-label="Eliminar asignatura"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1487,7 +1512,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingSubject(null)}
-                  className="p-1 text-slate-400 hover:text-slate-900"
+                  className="p-1 text-slate-500 hover:text-slate-900"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1499,6 +1524,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Código ULPGC
                     </label>
                     <input
+                      aria-label="Código ULPGC"
                       type="text"
                       value={editingSubject.code ?? ''}
                       onChange={(e) =>
@@ -1516,6 +1542,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Nombre oficial de la asignatura
                     </label>
                     <input
+                      aria-label="Nombre oficial de la asignatura"
                       type="text"
                       value={editingSubject.name}
                       onChange={(e) =>
@@ -1531,6 +1558,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Curso</label>
                     <select
+                      aria-label="Curso"
                       value={editingSubject.courseId}
                       onChange={(e) => {
                         const crs = state.courses.find((c) => c.id === e.target.value);
@@ -1555,6 +1583,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Semestre
                     </label>
                     <select
+                      aria-label="Semestre"
                       value={editingSubject.semesterId}
                       onChange={(e) =>
                         setEditingSubject({
@@ -1575,6 +1604,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Docente</label>
                     <select
+                      aria-label="Docente"
                       value={editingSubject.professorId}
                       onChange={(e) =>
                         setEditingSubject({ ...editingSubject, professorId: e.target.value })
@@ -1602,6 +1632,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Tipo de aula requerida
                     </label>
                     <select
+                      aria-label="Tipo de aula requerida"
                       value={editingSubject.requiredRoomType}
                       onChange={(e) => {
                         const t = e.target.value as RoomType;
@@ -1691,6 +1722,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           Sesiones Gran grupo / sem
                         </label>
                         <input
+                          aria-label="Sesiones Gran grupo / sem"
                           type="number"
                           min={0}
                           max={4}
@@ -1709,6 +1741,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           Sesiones Desdoblado / sem
                         </label>
                         <input
+                          aria-label="Sesiones Desdoblado / sem"
                           type="number"
                           min={1}
                           max={4}
@@ -1730,6 +1763,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           Bloques de 2 h por semana
                         </label>
                         <input
+                          aria-label="Bloques de 2 h por semana"
                           type="number"
                           min={1}
                           max={5}
@@ -1749,6 +1783,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                             Columna/aula paralela preferida
                           </label>
                           <select
+                            aria-label="Columna/aula paralela preferida"
                             value={editingSubject.preferredParallelRoomId ?? ''}
                             onChange={(e) =>
                               setEditingSubject({
@@ -1831,8 +1866,9 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
       <div className="space-y-4">
         <div className="bg-white border border-slate-200 rounded-xl p-4 flex flex-wrap items-center justify-between gap-3">
           <div className="relative min-w-[240px] flex-1 max-w-sm">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              aria-label="Buscar aula o edificio..."
               type="text"
               value={roomSearch}
               onChange={(e) => setRoomSearch(e.target.value)}
@@ -1901,7 +1937,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           <button
                             type="button"
                             onClick={() => onDeleteRoom(rm.id)}
-                            className="p-1.5 text-slate-400 hover:text-red-700 rounded-md"
+                            className="p-1.5 text-slate-500 hover:text-red-700 rounded-md"
                             aria-label="Eliminar aula"
                           >
                             <Trash2 className="w-3.5 h-3.5" />
@@ -1925,7 +1961,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => setEditingRoom(null)}
-                  className="p-1 text-slate-400 hover:text-slate-900"
+                  className="p-1 text-slate-500 hover:text-slate-900"
                 >
                   <X className="w-4 h-4" />
                 </button>
@@ -1934,6 +1970,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 <div>
                   <label className="block text-xs font-medium text-slate-700 mb-1">Nombre</label>
                   <input
+                    aria-label="Nombre"
                     type="text"
                     value={editingRoom.name}
                     onChange={(e) =>
@@ -1952,6 +1989,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     Edificio / Aulario
                   </label>
                   <input
+                    aria-label="Edificio / Aulario"
                     type="text"
                     value={editingRoom.building}
                     onChange={(e) => setEditingRoom({ ...editingRoom, building: e.target.value })}
@@ -1962,6 +2000,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">Tipo</label>
                     <select
+                      aria-label="Tipo"
                       value={editingRoom.type}
                       onChange={(e) =>
                         setEditingRoom({ ...editingRoom, type: e.target.value as RoomType })
@@ -1980,6 +2019,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       Capacidad
                     </label>
                     <input
+                      aria-label="Capacidad"
                       type="number"
                       min={10}
                       max={300}
@@ -2030,8 +2070,9 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
       <div className="lg:col-span-5 bg-white border border-slate-200 rounded-xl overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex items-center gap-2">
           <div className="relative flex-1">
-            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
+              aria-label="Buscar docente o departamento..."
               type="text"
               value={profSearch}
               onChange={(e) => setProfSearch(e.target.value)}
@@ -2155,7 +2196,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 <button
                   type="button"
                   onClick={() => onDeleteProfessor(activeProf.id)}
-                  className="p-1.5 text-slate-400 hover:text-red-700 border border-slate-200 rounded-lg hover:bg-red-50"
+                  className="p-1.5 text-slate-500 hover:text-red-700 border border-slate-200 rounded-lg hover:bg-red-50"
                   aria-label="Eliminar docente"
                 >
                   <Trash2 className="w-3.5 h-3.5" />
@@ -2288,7 +2329,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
               <button
                 type="button"
                 onClick={() => setEditingProf(null)}
-                className="p-1 text-slate-400 hover:text-slate-900"
+                className="p-1 text-slate-500 hover:text-slate-900"
               >
                 <X className="w-4 h-4" />
               </button>
@@ -2299,6 +2340,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Nombre completo
                 </label>
                 <input
+                  aria-label="Nombre completo"
                   type="text"
                   value={editingProf.name}
                   onChange={(e) => setEditingProf({ ...editingProf, name: e.target.value })}
@@ -2311,6 +2353,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Departamento / Área
                 </label>
                 <input
+                  aria-label="Departamento / Área"
                   type="text"
                   value={editingProf.department}
                   onChange={(e) => setEditingProf({ ...editingProf, department: e.target.value })}
@@ -2322,6 +2365,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   Carga máxima semanal (horas)
                 </label>
                 <input
+                  aria-label="Carga máxima semanal (horas)"
                   type="number"
                   min={2}
                   max={24}

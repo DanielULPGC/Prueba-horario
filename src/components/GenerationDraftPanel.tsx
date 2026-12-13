@@ -46,6 +46,41 @@ export function GenerationDraftPanel({draft,current,onApply,onNavigate}:{draft:G
  {groupIssues.length>0&&<div className="rounded bg-amber-50 p-2 text-xs"><strong>Asignaturas pendientes del grupo (no solo de esta semana)</strong>{groupIssues.map(i=><p key={i.subjectId}>{i.subjectName}: {i.missingSessions} bloques.</p>)}</div>}
  <p className="text-[11px] text-slate-600">Semana del modelo lectivo (no ajustada por festivos). Se excluyen sesiones con periodo no identificable; los avisos estrictos pueden corresponder a otras semanas.</p>
  <div className={`grid grid-cols-1 gap-3 ${view==='compare'?'sm:grid-cols-2':''}`}>{view==='compare'&&<div><h4 className="font-semibold text-xs mb-1">Horario de partida · {old.length} registros</h4>{renderRows(old,false)}</div>}<div><h4 className="font-semibold text-xs mb-1">Propuesta · {next.length} registros</h4>{renderRows(next,true)}</div></div></>}
+ <PendingReasons draft={draft}/>
  <details className="border rounded-lg p-3"><summary className="cursor-pointer text-xs font-semibold text-[#005A8C]">Editar propuesta y buscar alternativas</summary><div className="mt-2"><RelocationAssistant key={group+'-'+week} state={working} rows={next} canMove={p=>!stale&&p.ids.every(id=>{const s=working.sessions.find(s=>s.id===id);return !!s&&(draft.options.scope==='faculty'||(draft.options.scope==='degree'&&s.degreeId===draft.options.degreeId)||(draft.options.scope==='course'&&s.courseId===draft.options.courseId));})} onCommit={p=>{if(relocationCanApply(p,working)&&!stale)setEdited({draft,state:{...working,sessions:p.sessions}});}}/>{changed&&<div className="flex flex-wrap gap-3 mt-2"><button type="button" className="text-xs underline" onClick={()=>setEdited(null)}>Restablecer propuesta inicial</button><button type="button" className="text-xs underline" onClick={()=>{const blob=new Blob([JSON.stringify({format:'educ-relocation-workbench-v1',status:'DRAFT_NOT_RESTORABLE',semester,sessions:working.sessions},null,2)],{type:'application/json'});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='educ_ensayo_reubicacion.json';a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);}}>Descargar ensayo de trabajo</button></div>}</div></details>
  <div className="flex justify-end"><button type="button" disabled={!allowed&&!estimateOnly} onClick={onApply} className="rounded-lg bg-[#005A8C] text-white px-3 py-2 text-xs font-semibold disabled:opacity-40">{estimateOnly?'Aplicar con avisos de aforo estimado':'Aplicar propuesta revisada'}</button></div></section>;
+}
+
+const REASONS:Record<string,string>={
+ NO_COMMON_TIME:'No hay un día y franja que sirva a todos los grupos vinculados.',
+ NO_COMMON_ROOM:'Ningún aula sirve a la vez a todos los grupos vinculados.',
+ NO_CAPACITY:'Ningún aula compatible tiene aforo suficiente.',
+ FIXED_MIRROR_INCOMPATIBLE:'Choca con una clase ya fijada de un grupo vinculado.',
+ NO_POLICY_POSITION:'Las reservas o las aulas excluidas no dejan hueco.',
+ NO_DIRECT_POSITION:'Todos los huecos posibles están ocupados.',
+ DIRECT_SCREEN_POSITION:'Queda algún hueco: prueba a colocarla a mano o con otra alternativa.',
+ PARTIAL_ATOMIC_TASK:'Solo se ha colocado una parte del bloque vinculado.',
+};
+function PendingReasons({draft}:{draft:GenerationDraft}){
+ const tasks=draft.result.report.pendingTasks??[];
+ if(!tasks.length)return null;
+ const subjects=new Map(draft.base.subjects.map(s=>[s.id,s])),courses=new Map(draft.base.courses.map(c=>[c.id,c.fullTitle]));
+ const unique=(v:string[])=>[...new Set(v)];
+ const rows=new Map<string,{names:string;groups:string;why:string;blocks:number}>();
+ for(const t of tasks){
+  const members=t.missingSubjectIds.map(id=>subjects.get(id));
+  const names=unique(members.map((s,i)=>s?.name??t.missingSubjectIds[i])).join(' / ');
+  const groups=unique(members.map(s=>s?courses.get(s.courseId)??'':'')).join(' y ');
+  const why=(REASONS[t.reason]??t.reason)+(t.reason==='NO_CAPACITY'?` Se estiman ${t.estimatedAttendance} estudiantes y el aula mayor admite ${t.maxCompatibleCapacity??0}.`:'');
+  const key=JSON.stringify([names,groups,why]);
+  const row=rows.get(key)??{names,groups,why,blocks:0};row.blocks++;rows.set(key,row);
+ }
+ return <details className="border border-amber-300 bg-amber-50 rounded-lg p-3">
+  <summary className="cursor-pointer text-xs font-semibold text-amber-950">Por qué {tasks.length===1?'queda 1 bloque':`quedan ${tasks.length} bloques`} sin colocar</summary>
+  <ul className="mt-2 space-y-2 max-h-64 overflow-y-auto" tabIndex={0} aria-label="Bloques sin colocar">{[...rows.entries()].map(([key,r])=><li key={key} className="text-xs text-slate-800">
+   <p className="font-semibold">{r.names}{r.blocks>1?` (${r.blocks} bloques)`:''}</p>
+   <p className="text-slate-600">{r.groups}</p>
+   <p>{r.why}</p>
+  </li>)}</ul>
+ </details>;
 }

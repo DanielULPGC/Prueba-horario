@@ -202,19 +202,19 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
         onKeyDown={handleKeyDown}
       >
         <div className="px-4 py-3 border-b border-slate-200 flex items-center gap-3">
-          <Search className="w-4 h-4 text-slate-400 shrink-0" />
+          <Search className="w-4 h-4 text-slate-500 shrink-0" />
           <input
             ref={inputRef}
             type="text"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Buscar grupo (2ºA, Doble Grado), código (46300), aula (A27), docente o asignatura..."
-            className="flex-1 text-sm text-slate-900 placeholder:text-slate-400 focus:outline-none bg-transparent"
+            className="flex-1 text-sm text-slate-900 placeholder:text-slate-500 focus:outline-none bg-transparent"
           />
           <button
             type="button"
             onClick={onClose}
-            className="p-1.5 text-slate-400 hover:text-slate-700 rounded-md hover:bg-slate-100"
+            className="p-1.5 text-slate-500 hover:text-slate-700 rounded-md hover:bg-slate-100"
             aria-label="Cerrar buscador"
           >
             <X className="w-4 h-4" />

@@ -366,7 +366,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                 <div className="flex items-center justify-between text-xs">
                   <span className="font-medium text-slate-800 truncate">
                     {room.name}{' '}
-                    <span className="text-slate-400 font-normal">· {room.building}</span>
+                    <span className="text-slate-500 font-normal">· {room.building}</span>
                   </span>
                   <span className="font-mono tabular-nums text-slate-700 shrink-0 ml-2">
                     {hours} h ({pct}%)
@@ -414,7 +414,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                   <div className="flex items-center justify-between text-xs">
                     <span className="font-medium text-slate-800 truncate">
                       {prof.name}{' '}
-                      <span className="text-slate-400 font-normal">· {prof.department}</span>
+                      <span className="text-slate-500 font-normal">· {prof.department}</span>
                     </span>
                     <span
                       className={`font-mono tabular-nums shrink-0 ml-2 ${

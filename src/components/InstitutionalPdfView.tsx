@@ -51,7 +51,7 @@ const InstitutionalHeader: React.FC<{
         <circle cx="24" cy="10" r="2.2" fill="#E59800" />
       </svg>
       <div className="text-left leading-[1.15]">
-        <div className="text-[11px] font-bold tracking-wide text-[#E59800]">
+        <div className="text-[11px] font-bold tracking-wide text-[#8A5A00]">
           {universityShort}
         </div>
         <div className="text-[11px] font-bold text-[#005A8C] max-w-[140px]">
@@ -450,7 +450,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
               Volver al cuadrante
             </button>
 
-            <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg" role="tablist">
+            <div className="inline-flex flex-wrap items-center max-w-full p-1 bg-slate-100 rounded-lg" role="tablist">
               {(
                 [
                   { id: 'degree', label: 'Por titulación / curso' },
@@ -499,7 +499,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                 aria-label="Titulación para PDF"
                 value={degree?.id ?? ''}
                 onChange={(e) => setDegreeId(e.target.value)}
-                className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg"
+                className="max-w-full min-w-0 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg"
               >
                 {state.degrees.map((d) => (
                   <option key={d.id} value={d.id}>
@@ -508,7 +508,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                 ))}
               </select>
 
-              <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+              <div className="inline-flex flex-wrap items-center max-w-full p-1 bg-slate-100 rounded-lg">
                 {(
                   [
                     { id: 'full', label: 'Documento completo (S1 + S2)' },
@@ -553,7 +553,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
 
           {pdfMode === 'professor' && (
             <>
-              <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+              <div className="inline-flex flex-wrap items-center max-w-full p-1 bg-slate-100 rounded-lg">
                 {(['S1', 'S2'] as const).map((sid) => (
                   <button
                     key={sid}
@@ -574,7 +574,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                 aria-label="Seleccionar docente para PDF"
                 value={selectedProfFilter}
                 onChange={(e) => setSelectedProfFilter(e.target.value)}
-                className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg min-w-[260px]"
+                className="max-w-full min-w-0 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg min-w-[260px]"
               >
                 <option value="all">
                   Todos los docentes con clase en {entitySemester} (
@@ -596,7 +596,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
 
           {pdfMode === 'room' && (
             <>
-              <div className="inline-flex items-center p-1 bg-slate-100 rounded-lg">
+              <div className="inline-flex flex-wrap items-center max-w-full p-1 bg-slate-100 rounded-lg">
                 {(['S1', 'S2'] as const).map((sid) => (
                   <button
                     key={sid}
@@ -620,7 +620,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                   setSelectedBuildingFilter(e.target.value);
                   setSelectedRoomFilter('all');
                 }}
-                className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg"
+                className="max-w-full min-w-0 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg"
               >
                 <option value="all">Todos los edificios</option>
                 {buildings.map((b) => (
@@ -634,7 +634,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                 aria-label="Seleccionar aula para cartelería"
                 value={selectedRoomFilter}
                 onChange={(e) => setSelectedRoomFilter(e.target.value)}
-                className="px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg min-w-[240px]"
+                className="max-w-full min-w-0 px-3 py-1.5 text-xs font-medium bg-white border border-slate-300 rounded-lg min-w-[240px]"
               >
                 <option value="all">Todas las aulas con uso ({roomsToPrint.length})</option>
                 {state.rooms
@@ -689,7 +689,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
       </div>
       {/* Printable Institutional Pages */}
       {pdfMode === 'degree' && (
-      <div className="space-y-8 print:space-y-0">
+      <div className="space-y-8 print:space-y-0 overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Vista previa del documento">
         {/* PAGE 1: COVER (Only in full document mode) */}
         {scope === 'full' && degree && (
           <article className="print-page bg-white border border-slate-200 rounded-xl shadow-xs max-w-[210mm] mx-auto px-12 py-14 min-h-[260mm] flex flex-col">
@@ -924,7 +924,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
 
       {/* Printable Institutional Pages: BY PROFESSOR */}
       {pdfMode === 'professor' && (
-        <div className="space-y-8 print:space-y-0">
+        <div className="space-y-8 print:space-y-0 overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Vista previa del documento">
           {professorsToPrint.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
               No hay sesiones asignadas para la selección de docentes en este semestre.
@@ -1051,7 +1051,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
 
       {/* Printable Institutional Pages: BY ROOM (DOOR SIGNAGE / CARTELERÍA) */}
       {pdfMode === 'room' && (
-        <div className="space-y-8 print:space-y-0">
+        <div className="space-y-8 print:space-y-0 overflow-x-auto print:overflow-visible" tabIndex={0} role="region" aria-label="Vista previa del documento">
           {roomsToPrint.length === 0 ? (
             <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
               No hay aulas con sesiones asignadas para los filtros seleccionados.

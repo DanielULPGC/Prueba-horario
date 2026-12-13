@@ -334,7 +334,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
                       </td>
                       <td className="px-4 py-2.5 text-right font-mono tabular-nums">
                         {delta === null ? (
-                          <span className="text-slate-400">—</span>
+                          <span className="text-slate-500">—</span>
                         ) : delta === 0 ? (
                           <span className="text-slate-500">0 · Igual</span>
                         ) : isBetter ? (
@@ -405,7 +405,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
                           if (scenarioAId === scen.id) setScenarioAId('current');
                           if (scenarioBId === scen.id) setScenarioBId('');
                         }}
-                        className="p-1.5 text-slate-400 hover:text-red-700 rounded-lg hover:bg-red-50 transition-colors"
+                        className="p-1.5 text-slate-500 hover:text-red-700 rounded-lg hover:bg-red-50 transition-colors"
                         aria-label={`Eliminar ${scen.name}`}
                       >
                         <Trash2 className="w-3.5 h-3.5" />

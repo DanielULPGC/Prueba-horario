@@ -170,6 +170,7 @@ export interface Subject {
   preferredRoomId?: string; // Specific workshop/special room when required
   desdobladoRoomId?: string; // Optional specific room used only during desdoble sessions (e.g. Aula taller de plástica)
   professorId: string;
+  professorByKind?: Partial<Record<SessionKind,string>>; // Explicit planning assignment per teaching mode
   isElective: boolean;
   isMention?: boolean; // Parallel mention option (e.g. Musical vs Inglés in 3ºE/4ºE)
   sharedOfferKey?: string; // Links identical cross-group elective sessions so they share 1 room & 1 professor without conflict
@@ -248,7 +249,10 @@ export interface ScheduleQualityMetrics {
   objectivePenalty: number; // Penalización compuesta CB-CTT (menor es mejor)
 }
 
+export type PriorityProfile = 'balanced' | 'students' | 'teachers' | 'rooms';
+
 export interface GenerationOptions {
+  priorityProfile?: PriorityProfile;
   scope: 'course' | 'degree' | 'faculty';
   semesterId: SemesterId;
   degreeId: string;
@@ -326,6 +330,22 @@ export interface GenerationTransitionReport {
   baselineLinksChecked?: number;
 }
 
+export interface PendingTaskDiagnostic {
+  taskId: string;
+  subjectIds: string[];
+  kind: SessionKind;
+  missingSubjectIds: string[];
+  reason: 'NO_COMMON_TIME' | 'NO_COMMON_ROOM' | 'NO_CAPACITY' | 'FIXED_MIRROR_INCOMPATIBLE' | 'NO_POLICY_POSITION' | 'NO_DIRECT_POSITION' | 'DIRECT_SCREEN_POSITION' | 'PARTIAL_ATOMIC_TASK';
+  estimatedAttendance: number;
+  attendanceUnknown: boolean;
+  maxCompatibleCapacity: number | null;
+  compatibleRoomIds: string[];
+  admissibleRoomCount: number;
+  nominalPositions: number;
+  policyPositions: number;
+  directPositions: number;
+  blockedBy: Record<string,number>;
+}
 export interface GenerationReport {
   timestamp: string;
   scopeLabel: string;
@@ -338,9 +358,12 @@ export interface GenerationReport {
   seedUsed?: number;
   localSearchImprovements?: number;
   repairMoves?: number;
+  coordinatedRepair?: {transactions:number; branches:number; backtracks:number; committed:number; movedUnits:number; recoveredBlocks:number; skippedEmptyDomains:number; budgetExhausted:boolean};
   bestRunIndex?: number;
   metricsAfter?: ScheduleQualityMetrics;
   taskDomains?: TaskDomainDiagnostic[];
+  pendingTasks?: PendingTaskDiagnostic[];
+  pendingTaskReconciled?: boolean;
   independentValidation?: IndependentValidationReport;
   transitionValidation?: GenerationTransitionReport;
 }

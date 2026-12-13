@@ -709,7 +709,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                     periodId: opts.periodId,
                                   })
                                 }
-                                className="w-full h-full min-h-[96px] rounded-md border border-dashed border-transparent hover:border-slate-300 hover:bg-slate-50/80 flex flex-col items-center justify-center gap-0.5 text-slate-400 hover:text-slate-600 transition-colors group"
+                                className="w-full h-full min-h-[96px] rounded-md border border-dashed border-transparent hover:border-slate-300 hover:bg-slate-50/80 flex flex-col items-center justify-center gap-0.5 text-slate-500 hover:text-slate-600 transition-colors group"
                                 aria-label={`Asignar sesión el ${DAY_LABELS[day]} de ${slot.label}`}
                               >
                                 {isDragOver ? (
@@ -813,7 +813,8 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                       setDraggingSessionId(null);
                                       setDragOverCellKey(null);
                                     }}
-                                    role="button"
+                                    role="group"
+                                    aria-label={`${state.subjects.find((s) => s.id === ses.subjectId)?.name ?? 'Clase'}, ${day.toLowerCase()} ${slot.label}. Pulse Intro para editar.`}
                                     tabIndex={0}
                                     onClick={() =>
                                       setEditorTarget({
@@ -889,7 +890,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                           e.stopPropagation();
                                           onToggleLock(ses.id);
                                         }}
-                                        className={`p-0.5 rounded transition-colors ${
+                                        className={`inline-flex items-center justify-center min-w-6 min-h-6 shrink-0 rounded transition-colors ${
                                           ses.locked
                                             ? 'text-slate-900 bg-white/75'
                                             : 'text-slate-700/40 hover:text-slate-900 hover:bg-white/60'
@@ -1105,7 +1106,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                             ? 'bg-white text-slate-900 shadow-xs font-semibold'
                             : enabled
                             ? 'text-slate-600 hover:text-slate-900'
-                            : 'text-slate-400 hover:text-slate-600'
+                            : 'text-slate-500 hover:text-slate-600'
                         }`}
                       >
                         {c.yearNumber}º
@@ -1162,7 +1163,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
             >
               <Search className="w-3.5 h-3.5 text-slate-500" />
               <span className="hidden lg:inline">Buscar</span>
-              <span className="hidden xl:inline text-[10px] font-mono text-slate-400">Ctrl+K</span>
+              <span className="hidden xl:inline text-[10px] font-mono text-slate-500">Ctrl+K</span>
             </button>
             <button
               type="button"
@@ -1445,7 +1446,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                   <div className="flex items-center justify-between gap-4">
                     <p className="text-xs text-slate-700 text-center flex-1">
                       {courseSem.footnote || (
-                        <span className="text-slate-400">
+                        <span className="text-slate-500">
                           Sin nota al pie para este curso y semestre.
                         </span>
                       )}
@@ -1581,7 +1582,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                   className="p-1.5 align-top border-r last:border-r-0 border-slate-200 h-24"
                                 >
                                   {items.length === 0 ? (
-                                    <div className="h-full min-h-[82px] flex items-center justify-center text-[11px] text-slate-400">
+                                    <div className="h-full min-h-[82px] flex items-center justify-center text-[11px] text-slate-500">
                                       Libre
                                     </div>
                                   ) : (
@@ -1788,7 +1789,7 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                           Preferente · Libre
                                         </span>
                                       ) : (
-                                        <span className="text-slate-400">Disponible</span>
+                                        <span className="text-slate-500">Disponible</span>
                                       )}
                                     </div>
                                   ) : (

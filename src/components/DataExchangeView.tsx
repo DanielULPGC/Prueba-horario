@@ -1,5 +1,6 @@
 import { detectConflicts } from '../engine/conflictDetector';
 import {prepareGenericImport} from '../engine/importAdmission';
+import { CourseSelect } from './CourseSelect';
 import {PeriodCompletionEditor} from './PeriodCompletionEditor';
 import {DocumentaryEditor} from './DocumentaryEditor';
 import React, { useRef, useState } from 'react';
@@ -34,6 +35,7 @@ interface DataExchangeViewProps {
   onApplyGenericImport:(patch:ParsedImportPreview,base:AppState)=>void;
   onResetSeed: () => void;
   onNotify: (msg: string) => void;
+  onUndo: () => void;
 }
 
 export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
@@ -44,6 +46,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   onApplyGenericImport,
   onResetSeed,
   onNotify,
+  onUndo,
 }) => {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const jsonInputRef = useRef<HTMLInputElement | null>(null);
@@ -57,12 +60,13 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   const [icsTargetId, setIcsTargetId] = useState<string>(state.courses[0]?.id ?? '');
   const [confirmReset, setConfirmReset] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
+  const [applied, setApplied] = useState<string | null>(null);
 
   const handleSpreadsheetChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
     const request=++parseRequest.current;
-    setParseError(null);
+    setParseError(null);setApplied(null);
     setPreview(null);setCandidate(null);setPreviewBase(null);
     try {
       const parsed = await parseSpreadsheetFile(file, state, {
@@ -102,7 +106,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
       prepareGenericImport(state,preview);
       onApplyGenericImport(preview,previewBase);
       setPreview(null);setCandidate(null);setPreviewBase(null);
-      onNotify('Solicitud de incorporación al estado de trabajo. Comprueba el resultado y los avisos de almacenamiento.');
+      setApplied(isGrid?`Horario actualizado: ${preview.targets?.join('; ')}.`:'Registros añadidos.');
     }catch(err){setParseError(err instanceof Error?err.message:String(err));setCandidate(null);}
   };
 
@@ -134,8 +138,156 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Row 1: Export Excel & CSV */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <input ref={fileInputRef} type="file" accept=".xlsx,.csv" onChange={handleSpreadsheetChange} className="hidden" />
+
+      <section className="bg-white border border-slate-200 border-t-4 border-t-[#005A8C] rounded-xl p-5 sm:p-7 space-y-5" aria-labelledby="excel-title">
+        <div>
+          <h2 id="excel-title" className="text-xl font-bold text-slate-900">Cambiar un horario con Excel</h2>
+          <p className="text-sm text-slate-600">Antes de aplicar nada verá qué entra, qué sale y si aparecen conflictos.</p>
+        </div>
+        <ol className="space-y-5">
+          <li>
+            <h3 className="text-sm font-bold text-slate-900 mb-2">1. Elija el grupo</h3>
+            <div className="flex flex-col sm:flex-row gap-3">
+              <CourseSelect id="import-course" label="Grupo" state={state} value={targetCourseId} placeholder="Elija titulación y grupo"
+                onChange={(value) => { setTargetCourseId(value); parseRequest.current++; setPreview(null); setCandidate(null); }} />
+              <div>
+                <label htmlFor="import-semester" className="block text-sm font-medium text-slate-700 mb-1">Semestre</label>
+                <select id="import-semester" value={targetSemesterId}
+                  onChange={(e) => { setTargetSemesterId(e.target.value as SemesterId); parseRequest.current++; setPreview(null); setCandidate(null); }}
+                  className="w-full min-h-11 rounded-lg border border-slate-400 bg-white px-3 text-sm text-slate-900">
+                  <option value="S1">1.er semestre</option>
+                  <option value="S2">2.º semestre</option>
+                </select>
+              </div>
+            </div>
+          </li>
+          <li>
+            <h3 className="text-sm font-bold text-slate-900 mb-2">2. Descargue su cuadrante y modifíquelo</h3>
+            <button type="button" disabled={!targetCourseId} onClick={() => { downloadGrid(state, targetCourseId, targetSemesterId).then(() => onNotify('Cuadrante descargado.')).catch((err) => setParseError(err instanceof Error ? err.message : String(err))); }} className="inline-flex items-center gap-1.5 min-h-11 px-4 text-sm font-medium text-slate-800 bg-white border border-slate-400 rounded-lg hover:bg-slate-50 disabled:text-slate-500 disabled:border-slate-300">
+              <Download className="w-4 h-4" />
+              Descargar cuadrante del grupo
+            </button>
+            {!targetCourseId && <p className="mt-1 text-sm text-slate-600">Para descargarlo, elija antes un grupo.</p>}
+          </li>
+          <li>
+            <h3 className="text-sm font-bold text-slate-900 mb-2">3. Súbalo</h3>
+            <button type="button" onClick={() => fileInputRef.current?.click()} className="inline-flex items-center gap-1.5 min-h-11 px-4 text-sm font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E]">
+              <Upload className="w-4 h-4" />
+              Subir archivo Excel o CSV
+            </button>
+          </li>
+        </ol>
+        {parseError && (
+          <div role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-sm text-red-800 flex items-center gap-2">
+            <AlertTriangle className="w-4 h-4 shrink-0" />
+            <span>{parseError}</span>
+          </div>
+        )}
+        {applied && (
+          <div role="status" className="p-3 rounded-lg border border-emerald-300 bg-emerald-50 text-sm text-emerald-900 flex flex-wrap items-center gap-3">
+            <span className="font-semibold">{applied}</span>
+            <button type="button" className="underline font-semibold min-h-6" onClick={() => { onUndo(); setApplied(null); }}>Deshacer</button>
+          </div>
+        )}
+        <details className="border-t border-slate-100 pt-3">
+          <summary className="cursor-pointer text-sm font-semibold text-slate-700">Añadir aulas, docentes o asignaturas en lista</summary>
+          <div className="pt-2 space-y-2">
+            <p className="text-sm text-slate-600">Las listas solo añaden registros. Súbalas con el botón del paso 3.</p>
+            <button type="button" className="inline-flex items-center gap-1.5 min-h-11 px-4 text-sm font-medium text-slate-800 bg-white border border-slate-400 rounded-lg hover:bg-slate-50 disabled:text-slate-500 disabled:border-slate-300" onClick={async () => { try { await downloadImportTemplate(); onNotify('Plantilla Excel descargada.'); } catch { setParseError('No se pudo generar la plantilla Excel.'); } }}>
+              <Download className="w-4 h-4" />
+              Descargar plantilla
+            </button>
+          </div>
+        </details>
+      </section>
+
+      {/* Import Validation Preview */}
+      {preview && (
+        <section className="bg-white border border-[#005A8C]/40 rounded-xl p-6 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <h3 className="text-sm font-bold text-slate-900">
+                Revise los cambios: {preview.fileName}
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Formato:{' '}
+                <strong className="text-slate-800">
+                  {preview.detectedFormat === 'matrix'
+                    ? 'Cuadrante semanal'
+                    : preview.detectedFormat === 'mixed'
+                    ? 'Mixto (tabular + matriz)'
+                    : 'Tabular estructurado'}
+                </strong>{' '}
+                · Aulas: <strong className="font-mono">{preview.rooms.length}</strong> · Docentes:{' '}
+                <strong className="font-mono">{preview.professors.length}</strong> · Asignaturas:{' '}
+                <strong className="font-mono">{preview.subjects.length}</strong> · Sesiones:{' '}
+                <strong className="font-mono">{preview.sessions.length}</strong>
+              </p>
+            </div>
+
+            <span className="text-xs font-medium text-slate-600">{isGrid ? `Sustituye el horario de ${preview.targets?.join('; ')} · se mantienen ${preview.keptSessions} · salen ${removedIds.size}` : 'Solo altas · sin sobrescritura'}</span>
+          </div>
+
+          {newConflicts.length > 0 && (
+            <div role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800">
+              <p className="font-semibold">Conflictos nuevos: {newConflicts.length}</p>
+              <ul className="list-disc pl-5">{newConflicts.slice(0, 5).map((c, i) => <li key={i}>{c.detail}</li>)}</ul>
+            </div>
+          )}
+
+          {state!==previewBase && <p className="text-xs text-red-800" role="alert">Vista previa obsoleta. Vuelve a seleccionar el archivo.</p>}
+          {preview.warnings.length > 0 && (
+            <div className="p-3.5 rounded-lg border border-amber-200 bg-amber-50/70 space-y-1 text-xs text-amber-900">
+              <div className="font-semibold flex items-center gap-1.5">
+                <AlertTriangle className="w-3.5 h-3.5" />
+                Avisos de lectura ({preview.warnings.length})
+              </div>
+              <ul className="list-disc pl-5 space-y-0.5 max-h-40 overflow-auto">
+                {preview.warnings.map((w, i) => (
+                  <li key={i}>{w}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          <details className="text-xs border rounded p-2">
+            <summary className="cursor-pointer font-semibold">Detalle de los cambios</summary>
+            <div className="max-h-64 overflow-auto mt-2 space-y-1">
+              {previewBase?.sessions.filter(s=>removedIds.has(s.id)).map(s=><p key={'x'+s.id}>Sale: {previewBase.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.day} · {s.slotId}</p>)}
+              {preview.rooms.map(r=><p key={'r'+r.id}>Aula: {r.name} · {r.capacity} plazas · {r.building}</p>)}
+              {preview.professors.map(p=><p key={'p'+p.id}>Docente: {p.name} · {p.department} · {p.maxWeeklyHours} h</p>)}
+              {preview.subjects.map(s=><p key={'o'+s.id}>Oferta: {s.name} · {s.courseId} · {s.semesterId} · {s.sessionsPerWeek} bloques</p>)}
+              {preview.sessions.map(s=><p key={'s'+s.id}>Sesión: {state.subjects.find(x=>x.id===s.subjectId)?.name??preview.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.courseId} · {s.semesterId} · {s.day} · {s.slotId} · {s.roomId} · {s.kind} · {s.periodId??'sin periodo'}</p>)}
+            </div>
+          </details>
+          <div className="flex items-center justify-end gap-2">
+            <button
+              type="button"
+              onClick={() => {setPreview(null);setCandidate(null);setPreviewBase(null);parseRequest.current++;}}
+              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
+            >
+              Cancelar
+            </button>
+            <button
+              type="button"
+              onClick={handleApplyImport}
+              disabled={
+                !candidate || state!==previewBase || (preview.rooms.length === 0 &&
+                preview.professors.length === 0 &&
+                preview.subjects.length === 0 &&
+                preview.sessions.length === 0 && removedIds.size === 0)
+              }
+              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50"
+            >
+              <CheckCircle2 className="w-3.5 h-3.5" />
+              Aplicar cambios
+            </button>
+          </div>
+        </section>
+      )}
+
+      {/* Exportar */}
         <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
           <div className="flex items-start gap-3">
             <FileSpreadsheet className="w-5 h-5 text-[#005A8C] shrink-0 mt-0.5" />
@@ -218,194 +370,6 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             </button>
           </div>
         </section>
-
-        {/* Import Excel / CSV */}
-        <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-          <div className="flex items-start gap-3">
-            <Upload className="w-5 h-5 text-[#005A8C] shrink-0 mt-0.5" />
-            <div>
-              <h2 className="text-sm font-bold text-slate-900">
-                Traspaso inteligente desde Excel (.xlsx) o CSV
-              </h2>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Lo más sencillo: elige un grupo, descarga su cuadrante, cámbialo en Excel y vuelve a subirlo. Un cuadrante semanal sustituye el horario de ese grupo; las listas (Aulas, Docentes, Asignaturas, Horarios) solo añaden. Antes de aplicar verás los cambios.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-            <div>
-              <label htmlFor="import-course" className="block text-[11px] font-medium text-slate-600 mb-1">
-                Grupo (para descargar su cuadrante o si el archivo no lo indica)
-              </label>
-              <select
-                id="import-course"
-                value={targetCourseId}
-                onChange={(e) => {setTargetCourseId(e.target.value);parseRequest.current++;setPreview(null);setCandidate(null);}}
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
-              >
-                <option value="">Sin grupo predeterminado</option>
-                {state.courses.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.fullTitle}
-                  </option>
-                ))}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="import-semester" className="block text-[11px] font-medium text-slate-600 mb-1">
-                Semestre destino por defecto
-              </label>
-              <select
-                id="import-semester"
-                value={targetSemesterId}
-                onChange={(e) => {setTargetSemesterId(e.target.value as SemesterId);parseRequest.current++;setPreview(null);setCandidate(null);}}
-                className="w-full px-2.5 py-1.5 text-xs bg-white border border-slate-300 rounded-lg text-slate-800"
-              >
-                <option value="S1">1er Semestre (S1)</option>
-                <option value="S2">2º Semestre (S2)</option>
-              </select>
-            </div>
-          </div>
-
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".xlsx,.csv"
-            onChange={handleSpreadsheetChange}
-            className="hidden"
-          />
-
-          <div className="flex flex-wrap items-center gap-2.5 pt-1">
-            <button
-              type="button"
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap"
-            >
-              <Upload className="w-3.5 h-3.5" />
-              Seleccionar archivo (.xlsx / .csv)
-            </button>
-
-            <button
-              type="button"
-              onClick={async () => {
-                try {
-                  await downloadImportTemplate();
-                  onNotify('Plantilla Excel descargada.');
-                } catch {
-                  setParseError('No se pudo generar la plantilla Excel.');
-                }
-              }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Descargar plantilla
-            </button>
-            <button
-              type="button"
-              disabled={!targetCourseId}
-              title={targetCourseId ? undefined : 'Elige primero un grupo'}
-              onClick={() => { downloadGrid(state, targetCourseId, targetSemesterId).catch((err) => setParseError(err instanceof Error ? err.message : String(err))); }}
-              className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg disabled:opacity-50"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Descargar cuadrante del grupo
-            </button>
-          </div>
-
-          {parseError && (
-            <div className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800 flex items-center gap-2">
-              <AlertTriangle className="w-4 h-4 shrink-0" />
-              <span>{parseError}</span>
-            </div>
-          )}
-        </section>
-      </div>
-
-      {/* Import Validation Preview */}
-      {preview && (
-        <section className="bg-white border border-[#005A8C]/40 rounded-xl p-6 space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <h3 className="text-sm font-bold text-slate-900">
-                Vista previa de importación: {preview.fileName}
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Formato:{' '}
-                <strong className="text-slate-800">
-                  {preview.detectedFormat === 'matrix'
-                    ? 'Cuadrante semanal en matriz'
-                    : preview.detectedFormat === 'mixed'
-                    ? 'Mixto (tabular + matriz)'
-                    : 'Tabular estructurado'}
-                </strong>{' '}
-                · Aulas: <strong className="font-mono">{preview.rooms.length}</strong> · Docentes:{' '}
-                <strong className="font-mono">{preview.professors.length}</strong> · Asignaturas:{' '}
-                <strong className="font-mono">{preview.subjects.length}</strong> · Sesiones:{' '}
-                <strong className="font-mono">{preview.sessions.length}</strong>
-              </p>
-            </div>
-
-            <span className="text-xs font-medium text-slate-600">{isGrid ? `Sustituye el horario de ${preview.targets?.join('; ')} · se mantienen ${preview.keptSessions} · salen ${removedIds.size}` : 'Solo altas · sin sobrescritura'}</span>
-          </div>
-
-          {newConflicts.length > 0 && (
-            <div role="alert" className="p-3 rounded-lg border border-red-200 bg-red-50 text-xs text-red-800">
-              <p className="font-semibold">Conflictos nuevos: {newConflicts.length}</p>
-              <ul className="list-disc pl-5">{newConflicts.slice(0, 5).map((c, i) => <li key={i}>{c.detail}</li>)}</ul>
-            </div>
-          )}
-
-          {state!==previewBase && <p className="text-xs text-red-800" role="alert">Vista previa obsoleta. Vuelve a seleccionar el archivo.</p>}
-          {preview.warnings.length > 0 && (
-            <div className="p-3.5 rounded-lg border border-amber-200 bg-amber-50/70 space-y-1 text-xs text-amber-900">
-              <div className="font-semibold flex items-center gap-1.5">
-                <AlertTriangle className="w-3.5 h-3.5" />
-                Avisos de lectura ({preview.warnings.length})
-              </div>
-              <ul className="list-disc pl-5 space-y-0.5 max-h-40 overflow-auto">
-                {preview.warnings.map((w, i) => (
-                  <li key={i}>{w}</li>
-                ))}
-              </ul>
-            </div>
-          )}
-
-          <details className="text-xs border rounded p-2">
-            <summary className="cursor-pointer font-semibold">Detalle de los cambios</summary>
-            <div className="max-h-64 overflow-auto mt-2 space-y-1">
-              {previewBase?.sessions.filter(s=>removedIds.has(s.id)).map(s=><p key={'x'+s.id}>Sale: {previewBase.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.day} · {s.slotId}</p>)}
-              {preview.rooms.map(r=><p key={'r'+r.id}>Aula: {r.name} · {r.capacity} plazas · {r.building}</p>)}
-              {preview.professors.map(p=><p key={'p'+p.id}>Docente: {p.name} · {p.department} · {p.maxWeeklyHours} h</p>)}
-              {preview.subjects.map(s=><p key={'o'+s.id}>Oferta: {s.name} · {s.courseId} · {s.semesterId} · {s.sessionsPerWeek} bloques</p>)}
-              {preview.sessions.map(s=><p key={'s'+s.id}>Sesión: {state.subjects.find(x=>x.id===s.subjectId)?.name??preview.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.courseId} · {s.semesterId} · {s.day} · {s.slotId} · {s.roomId} · {s.kind} · {s.periodId??'sin periodo'}</p>)}
-            </div>
-          </details>
-          <div className="flex items-center justify-end gap-2">
-            <button
-              type="button"
-              onClick={() => {setPreview(null);setCandidate(null);setPreviewBase(null);parseRequest.current++;}}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg"
-            >
-              Cancelar
-            </button>
-            <button
-              type="button"
-              onClick={handleApplyImport}
-              disabled={
-                !candidate || state!==previewBase || (preview.rooms.length === 0 &&
-                preview.professors.length === 0 &&
-                preview.subjects.length === 0 &&
-                preview.sessions.length === 0 && removedIds.size === 0)
-              }
-              className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50"
-            >
-              <CheckCircle2 className="w-3.5 h-3.5" />
-              Confirmar importación
-            </button>
-          </div>
-        </section>
-      )}
 
       {/* Row 2: iCalendar (.ics) Export */}
       <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">

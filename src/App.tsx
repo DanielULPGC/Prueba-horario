@@ -27,6 +27,7 @@ import {
   Sparkles,
   Users,
   X,
+  Home,
 } from 'lucide-react';
 import { useScheduleStore } from './store/useScheduleStore';
 import { detectConflicts } from './engine/conflictDetector';
@@ -45,6 +46,7 @@ import { ExternalNavTarget, TimetableWorkspace } from './components/TimetableWor
 import type { CatalogSection } from './components/CatalogsView';
 import { QuickSearchModal, QuickSearchSelection } from './components/QuickSearchModal';
 import { exportJsonBackup } from './utils/excelCsv';
+import { HomeView } from './components/HomeView';
 import { useWeeklyLedgers } from './store/useWeeklyLedgers';
 import { useVersions } from './store/useVersions';
 import type { Version } from './engine/versionHistory';
@@ -83,6 +85,7 @@ const ScenarioComparatorModal = lazy(() =>
 );
 
 type NavSection =
+  | 'home'
   | 'timetable'
   | 'degrees'
   | 'subjects'
@@ -103,7 +106,7 @@ export default function App() {
   const weekly = useWeeklyLedgers();
   const versionHistory = useVersions();
 
-  const [activeNav, setActiveNav] = useState<NavSection>('timetable');
+  const [activeNav, setActiveNav] = useState<NavSection>('home');
   const [semesterId, setSemesterId] = useState<SemesterId>('S1');
   const [degreeId, setDegreeId] = useState<string>(state.degrees[0]?.id ?? 'deg-edsoc');
   const [courseId, setCourseId] = useState<string>(state.courses[0]?.id ?? 'course-edsoc-1');
@@ -127,6 +130,8 @@ export default function App() {
       setToastMessage((prev) => (prev === msg ? null : prev));
     }, 3800);
   };
+
+  useEffect(() => { window.scrollTo(0, 0); }, [activeNav]);
 
   // Global keyboard shortcut Ctrl/Cmd + K for Quick Search
   useEffect(() => {
@@ -330,6 +335,7 @@ export default function App() {
     count?: number;
     isAlert?: boolean;
   }[] = [
+    { id: 'home', label: 'Inicio', group: '', icon: Home },
     { id: 'timetable', label: 'Cuadrante', group: 'Horario', icon: CalendarDays },
     { id: 'conflicts', label: 'Conflictos', group: 'Horario', icon: AlertTriangle, count: errorCount, isAlert: errorCount > 0 },
     { id: 'occupancy', label: 'Ocupación de aulas', group: 'Horario', icon: CalendarDays },
@@ -352,13 +358,14 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900">
+      <a href="#contenido" className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[60] focus:bg-white focus:border focus:border-slate-400 focus:rounded-lg focus:px-4 focus:py-2 focus:text-sm">Saltar al contenido</a>
       {/* Sidebar Desktop (256px) */}
       <aside className="no-print hidden md:flex md:flex-col w-64 shrink-0 bg-white border-r border-slate-200 sticky top-0 h-screen">
         {/* Brand Wordmark */}
         <div className="h-16 px-6 flex items-center border-b border-slate-200">
           <button
             type="button"
-            onClick={() => setActiveNav('timetable')}
+            onClick={() => setActiveNav('home')}
             className="text-base font-bold tracking-tight text-slate-900 whitespace-nowrap"
           >
             Gestor Horario <span className="text-[#005A8C]">eDUC</span>
@@ -372,14 +379,14 @@ export default function App() {
             const active = activeNav === item.id;
             return (
               <Fragment key={item.id}>
-              {item.group !== navItems[index - 1]?.group && (
+              {item.group && item.group !== navItems[index - 1]?.group && (
                 <p className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{item.group}</p>
               )}
               <button
                 type="button"
                 onClick={() => setActiveNav(item.id)}
                 aria-current={active ? 'page' : undefined}
-                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-xs font-medium rounded-lg transition-colors whitespace-nowrap ${
+                className={`w-full flex items-center justify-between gap-2 px-3 py-2 text-[13px] font-medium rounded-lg transition-colors whitespace-nowrap ${
                   active
                     ? 'bg-[#005A8C]/10 text-[#005A8C] font-semibold'
                     : 'text-slate-600 hover:text-slate-900 hover:bg-slate-100/80'
@@ -392,7 +399,7 @@ export default function App() {
                 {item.count !== undefined && item.count > 0 && (
                   <span
                     className={`font-mono tabular-nums text-[11px] ${
-                      item.isAlert ? 'text-red-700 font-bold' : 'text-slate-400'
+                      item.isAlert ? 'text-red-700 font-bold' : 'text-slate-600'
                     }`}
                   >
                     {item.count}
@@ -413,7 +420,7 @@ export default function App() {
           <div>
             Guardado local activo
             {store.storageUsageKb > 0 && (
-              <span className="font-mono tabular-nums text-slate-400">
+              <span className="font-mono tabular-nums text-slate-500">
                 {' '}· {store.storageUsageKb} KB
               </span>
             )}
@@ -448,7 +455,7 @@ export default function App() {
                 const active = activeNav === item.id;
                 return (
                   <Fragment key={item.id}>
-                  {item.group !== navItems[index - 1]?.group && (
+                  {item.group && item.group !== navItems[index - 1]?.group && (
                     <p className="px-3 pt-3 pb-1 text-[10px] font-semibold uppercase tracking-wide text-slate-500">{item.group}</p>
                   )}
                   <button
@@ -458,7 +465,7 @@ export default function App() {
                       setActiveNav(item.id);
                       setMobileMenuOpen(false);
                     }}
-                    className={`w-full flex items-center justify-between px-3 py-2.5 text-xs font-medium rounded-lg ${
+                    className={`w-full flex items-center justify-between min-h-11 px-3 py-2.5 text-sm font-medium rounded-lg ${
                       active
                         ? 'bg-[#005A8C]/10 text-[#005A8C] font-semibold'
                         : 'text-slate-600'
@@ -471,7 +478,7 @@ export default function App() {
                     {item.count !== undefined && item.count > 0 && (
                       <span
                         className={`font-mono tabular-nums text-[11px] ${
-                          item.isAlert ? 'text-red-700 font-bold' : 'text-slate-400'
+                          item.isAlert ? 'text-red-700 font-bold' : 'text-slate-600'
                         }`}
                       >
                         {item.count}
@@ -501,7 +508,7 @@ export default function App() {
             </button>
 
             <div className="flex items-center gap-2 text-xs sm:text-sm min-w-0">
-              <span className="text-slate-400 hidden sm:inline truncate">
+              <span className="text-slate-500 hidden sm:inline truncate">
                 {state.config.facultyAcronym} · {state.config.academicYear}
               </span>
               <span className="text-slate-300 hidden sm:inline" aria-hidden="true">
@@ -525,7 +532,7 @@ export default function App() {
             <button
               type="button"
               onClick={() => setActiveNav('pdf')}
-              className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
+              className="hidden sm:inline-block px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors whitespace-nowrap shrink-0"
             >
               Exportar PDF
             </button>
@@ -541,7 +548,7 @@ export default function App() {
         </header>
 
         {/* Main Viewport */}
-        <main className="flex-1 min-w-0 p-3 sm:p-6 max-w-[1440px] w-full mx-auto print:p-0 print:max-w-none space-y-5">
+        <main id="contenido" tabIndex={-1} className="flex-1 min-w-0 p-3 sm:p-6 max-w-[1440px] w-full mx-auto print:p-0 print:max-w-none space-y-5">
           {store.storageWarning && (
             <div className="no-print bg-amber-50 border border-amber-300 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 text-xs text-amber-900">
@@ -561,6 +568,26 @@ export default function App() {
                 Descargar respaldo JSON
               </button>
             </div>
+          )}
+
+          {activeNav === 'home' && (
+            <HomeView
+              state={state}
+              semester={semesterId}
+              onSemester={setSemesterId}
+              errors={allConflicts.filter((c) => c.severity === 'error' && c.semesterId === semesterId).length}
+              onOpenGroup={(id) => {
+                const course = state.courses.find((c) => c.id === id);
+                if (!course) return;
+                setDegreeId(course.degreeId);
+                setCourseId(course.id);
+                setExternalNavTarget({ mode: 'course', nonce: Date.now() });
+                setActiveNav('timetable');
+              }}
+              onNavigate={setActiveNav}
+              onGenerate={() => setShowAutoGenModal(true)}
+              onBackup={() => { exportJsonBackup(state); showToast('Copia de seguridad JSON descargada.'); }}
+            />
           )}
 
           {activeNav === 'timetable' && (
@@ -709,6 +736,7 @@ export default function App() {
                 onApplyGenericImport={store.applyGenericImport}
                 onApplyDocumentary={store.applyDocumentary}
                 onResetSeed={store.resetToSeed}
+                onUndo={() => { store.undo(); showToast('Cambio deshecho.'); }}
                 onNotify={showToast}
               />
             )}

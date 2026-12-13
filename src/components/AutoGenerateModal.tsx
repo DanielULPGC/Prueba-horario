@@ -17,8 +17,7 @@ import {
   GenerationOptions,
   GenerationReport,
   SemesterId,
-  SolverProgress,
-} from '../types/schedule';
+  SolverProgress, PriorityProfile } from '../types/schedule';
 
 interface AutoGenerateModalProps {
   state: AppState;
@@ -76,6 +75,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   const [syncLinkedGroups, setSyncLinkedGroups] = useState(true);
   const [useMultiStart, setUseMultiStart] = useState(false);
   const [seed, setSeed] = useState(1);
+  const [priority, setPriority] = useState<'' | PriorityProfile>('');
   const [excludedRooms, setExcludedRooms] = useState<string[]>([]);
 
   const activeDegree = state.degrees.find((d) => d.id === degreeId);
@@ -99,6 +99,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
       optimizeLocalSearch,
       syncLinkedGroups,
       multiStartRuns: useMultiStart ? 3 : 1,
+      ...(priority ? { priorityProfile: priority } : {}),
       seed: nextSeed,
     }, excludedRooms.filter((id) => state.rooms.some((r) => r.id === id)));
   };
@@ -229,6 +230,16 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
               ))}
             </div>
           </details>
+
+          <label className="block text-xs font-semibold text-slate-700 pt-2 border-t border-slate-200">
+            Qué priorizar
+            <select value={priority} onChange={(e) => setPriority(e.target.value as '' | PriorityProfile)} className="block w-full mt-1 rounded-lg border border-slate-300 bg-white p-2 text-sm font-normal">
+              <option value="">Sin preferencia</option>
+              <option value="students">Alumnado: menos huecos y cambios de edificio</option>
+              <option value="teachers">Profesorado: franjas preferentes</option>
+              <option value="rooms">Aulas: respetar el aula habitual</option>
+            </select>
+          </label>
 
           <details className="space-y-2.5 pt-2 border-t border-slate-200">
             <summary className="cursor-pointer text-xs font-semibold text-slate-700">Opciones avanzadas</summary>
