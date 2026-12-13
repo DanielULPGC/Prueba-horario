@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict';
-import { createGenerationDraft, draftCanApply, draftCapacityEstimateOnly } from '../src/engine/generationDraft';
+import { createGenerationDraft, draftCanApply } from '../src/engine/generationDraft';
+import { migrateToV6 } from '../src/store/migrateV6';
+import { validateState } from '../src/engine/stateValidation';
 import {
   STORAGE_SCHEMA_VERSION,
   createSeedState,
@@ -78,12 +80,12 @@ function countDesyncedSharedKeys(state: AppState, semesterId: 'S1' | 'S2'): numb
 const seed = createSeedState();
 
 // 1. Seed dataset integrity (no invented professors, 0 errors, 0 warnings, v5 schema)
-runTest('Seed ULPGC 26-27 integrity (v5, 0 docentes inventados, 0 errores, solo avisos de aforo)', () => {
-  assert.equal(STORAGE_SCHEMA_VERSION, 5, 'Expected STORAGE_SCHEMA_VERSION === 5');
+runTest('Datos ULPGC 2026-2027: integridad, 0 docentes inventados, 0 errores, 0 avisos', () => {
+  assert.equal(STORAGE_SCHEMA_VERSION, 6, 'Expected STORAGE_SCHEMA_VERSION === 6');
   assert.equal(seed.degrees.length, 4, 'Expected 4 degrees');
   assert.equal(seed.courses.length, 34, 'Expected 34 courses');
   assert.equal(seed.subjects.length, 387, 'Expected 387 subjects');
-  assert.equal(seed.sessions.length, 887, 'Expected 887 sessions');
+  assert.equal(seed.sessions.length, 955, 'Expected 955 sessions');
   assert.equal(seed.professors.length, 0, 'Expected 0 invented professors in seed');
 
   const assignedSubProfs = seed.subjects.filter((s) => s.professorId.trim().length > 0).length;
@@ -96,16 +98,12 @@ runTest('Seed ULPGC 26-27 integrity (v5, 0 docentes inventados, 0 errores, solo 
   const totalErrors = [...s1Conflicts, ...s2Conflicts].filter((c) => c.severity === 'error').length;
   const totalWarnings = [...s1Conflicts, ...s2Conflicts].filter((c) => c.severity === 'warning').length;
   assert.equal(totalErrors, 0, `Expected 0 seed errors, got ${totalErrors}`);
-  // Los datos de partida incumplen el aforo conjunto con las cifras estimadas: no se admite ningun otro aviso.
-  const otherWarnings = [...s1Conflicts, ...s2Conflicts].filter(
-    (c) => c.severity === 'warning' && c.type !== 'room_capacity_exceeded'
-  ).length;
-  assert.equal(otherWarnings, 0, `Expected 0 non-capacity seed warnings, got ${otherWarnings}`);
+  assert.equal(totalWarnings, 0, `Expected 0 seed warnings, got ${totalWarnings}`);
   assert.ok(
     (seed.config.nonTeachingPeriods?.length ?? 0) >= 4,
     'Expected official ULPGC 26-27 nonTeachingPeriods'
   );
-  return `v5 · 4 grados · 34 cursos · 387 asignaturas · 887 sesiones · 0 docentes ficticios · 0 errores · ${totalWarnings} avisos de aforo`;
+  return `v${seed.version} · 4 grados · 34 cursos · 387 asignaturas · 955 sesiones · 0 docentes ficticios · 0 errores · 0 avisos`;
 });
 
 // 2. Official ULPGC 5-digit subject codes + v4->v5 invented-professor migration classifier
@@ -189,7 +187,7 @@ runTest('Calculo unificado de horas pico semanales de aulas (sin doble conteo)',
 });
 
 // 4. CB-CTT Full Faculty S1 (Multi-start + Ejection Chain + Scoped Phase 2)
-runTest('CB-CTT Full Faculty S1, modo exploracion (0 errores, 100% colocacion)', () => {
+runTest('CB-CTT Full Faculty S1 (0 errores, 100% colocacion)', () => {
   const { sessions, report } = generateAutomatedSchedule(seed, {
     semesterId: 'S1',
     scope: 'faculty',
@@ -200,7 +198,6 @@ runTest('CB-CTT Full Faculty S1, modo exploracion (0 errores, 100% colocacion)',
     preferDefaultRoom: true,
     respectProfessorPreferences: true,
     minimizeBuildingSwitches: true,
-    enforceRoomCapacity: false,
     enforceProfessorMaxHours: false,
     optimizeLocalSearch: true,
     multiStartRuns: 3,
@@ -225,33 +222,8 @@ runTest('CB-CTT Full Faculty S1, modo exploracion (0 errores, 100% colocacion)',
   return `${report.totalPlaced}/${report.totalRequested} bloques · 0 errores · ${sameDayWarns.length} avisos mismo dia · ${report.repairMoves ?? 0} reparaciones · run #${report.bestRunIndex ?? 1} · ${report.durationMs}ms`;
 });
 
-// S1 con aforo exigido: puede dejar bloques sin colocar, pero solo por aforo.
-runTest('Aforo exigido S1 (0 errores; pendientes solo por aforo)', () => {
-  const { sessions, report } = generateAutomatedSchedule(seed, {
-    semesterId: 'S1',
-    scope: 'faculty',
-    degreeId: seed.degrees[0].id,
-    courseId: seed.courses[0].id,
-    respectLocked: true,
-    avoidSameDayRepeat: true,
-    preferDefaultRoom: true,
-    respectProfessorPreferences: true,
-    minimizeBuildingSwitches: true,
-    enforceRoomCapacity: true,
-    enforceProfessorMaxHours: false,
-    optimizeLocalSearch: true,
-    multiStartRuns: 3,
-    syncLinkedGroups: true,
-  });
-  const errors = detectConflicts({ ...seed, sessions }, 'S1').filter((c) => c.severity === 'error');
-  assert.equal(errors.length, 0, `S1 errors: ${errors.map((e) => e.title).join('; ')}`);
-  const other = report.issues.filter((i) => !i.reason.startsWith('Aforo'));
-  assert.equal(other.length, 0, `Pendientes por otra causa: ${other.map((i) => i.reason).join('; ')}`);
-  return `${report.totalPlaced}/${report.totalRequested} bloques · ${report.issues.length} pendientes por aforo`;
-});
-
 // 5. CB-CTT Full Faculty S2 (Multi-start + Ejection Chain + Scoped Phase 2)
-runTest('CB-CTT Full Faculty S2, modo exploracion (0 errores, 100% colocacion)', () => {
+runTest('CB-CTT Full Faculty S2 (0 errores, 100% colocacion)', () => {
   const { sessions, report } = generateAutomatedSchedule(seed, {
     semesterId: 'S2',
     scope: 'faculty',
@@ -262,7 +234,6 @@ runTest('CB-CTT Full Faculty S2, modo exploracion (0 errores, 100% colocacion)',
     preferDefaultRoom: true,
     respectProfessorPreferences: true,
     minimizeBuildingSwitches: true,
-    enforceRoomCapacity: false,
     enforceProfessorMaxHours: false,
     optimizeLocalSearch: true,
     multiStartRuns: 3,
@@ -299,7 +270,6 @@ runTest('Aforo exigido S2 (0 errores; pendientes solo por aforo)', () => {
     preferDefaultRoom: true,
     respectProfessorPreferences: true,
     minimizeBuildingSwitches: true,
-    enforceRoomCapacity: true,
     enforceProfessorMaxHours: false,
     optimizeLocalSearch: true,
     multiStartRuns: 3,
@@ -312,27 +282,18 @@ runTest('Aforo exigido S2 (0 errores; pendientes solo por aforo)', () => {
   return `${report.totalPlaced}/${report.totalRequested} bloques · ${report.issues.length} pendientes por aforo`;
 });
 
-// Aplicacion con avisos de aforo estimado: solo en propuestas completas y sin otros hallazgos.
-runTest('Via de aforo estimado: admite solo propuestas completas y bloquea el resto', () => {
+// Sin datos de matrícula, una propuesta completa y sin incumplimientos se puede aplicar.
+runTest('Propuesta completa: se puede aplicar sin datos de matricula', () => {
   const options = {
     semesterId: 'S1' as const, scope: 'faculty' as const, degreeId: seed.degrees[0].id, courseId: seed.courses[0].id,
     respectLocked: true, avoidSameDayRepeat: true, preferDefaultRoom: true, respectProfessorPreferences: true,
-    minimizeBuildingSwitches: true, enforceRoomCapacity: false, enforceProfessorMaxHours: true,
+    minimizeBuildingSwitches: true, enforceProfessorMaxHours: true,
     optimizeLocalSearch: true, multiStartRuns: 3, syncLinkedGroups: true,
   };
   const draft = createGenerationDraft(seed, options, generateAutomatedSchedule(seed, options));
-  assert.equal(draftCanApply(draft, seed), false, 'La via estricta no debe cambiar');
-  const counts = draftCapacityEstimateOnly(draft, seed);
-  assert.ok(counts, 'Propuesta completa con solo aforo estimado debe poder confirmarse');
-  assert.equal(draftCapacityEstimateOnly(draft, { ...seed }), null, 'Horario cambiado');
-  const strictOptions = { ...options, enforceRoomCapacity: true };
-  const incomplete = createGenerationDraft(seed, strictOptions, generateAutomatedSchedule(seed, strictOptions));
-  assert.equal(draftCapacityEstimateOnly(incomplete, seed), null, 'Quedan bloques pendientes');
-  const verified: AppState = { ...seed, subjects: seed.subjects.map((s) => (s.semesterId === 'S1'
-    ? { ...s, attendanceByKind: { normal: { count: 500, status: 'verified' as const, source: 'ensayo' } } } : s)) };
-  const over = createGenerationDraft(verified, options, generateAutomatedSchedule(verified, options));
-  assert.equal(draftCapacityEstimateOnly(over, verified), null, 'El exceso verificado sigue bloqueando');
-  return `avisos de aforo en S1: actual ${counts!.base}, propuesta ${counts!.proposal}`;
+  assert.equal(draftCanApply(draft, seed), true, 'La propuesta completa debe poder aplicarse');
+  assert.equal(draftCanApply(draft, { ...seed }), false, 'Horario cambiado');
+  return 'aplicable';
 });
 
 // 6. Partial-scope regeneration with strict sharedOfferKey synchronization
@@ -347,7 +308,6 @@ runTest('Regeneracion parcial Ed. Primaria S1 con syncLinkedGroups (0 desincroni
     preferDefaultRoom: true,
     respectProfessorPreferences: true,
     minimizeBuildingSwitches: true,
-    enforceRoomCapacity: true,
     enforceProfessorMaxHours: false,
     optimizeLocalSearch: true,
     syncLinkedGroups: true,
@@ -640,7 +600,6 @@ runTest('Motor CB-CTT evita jornadas extremas docentes (8-10 + 19-21 y >6h/dia)'
     preferDefaultRoom: true,
     respectProfessorPreferences: true,
     minimizeBuildingSwitches: true,
-    enforceRoomCapacity: true,
     enforceProfessorMaxHours: true,
     optimizeLocalSearch: true,
     syncLinkedGroups: false,
@@ -706,7 +665,7 @@ runTest('Versiones e indicadores', () => {
 
 runTest('Generador: respeta reservas y aulas excluidas', () => {
   const state = createSeedState();
-  const options: Parameters<typeof generateAutomatedSchedule>[1] = { scope: 'faculty', semesterId: 'S1', courseId: '', degreeId: '', respectLocked: true, enforceRoomCapacity: false, avoidSameDayRepeat: true, preferDefaultRoom: true, respectProfessorPreferences: true, minimizeBuildingSwitches: true, enforceProfessorMaxHours: true, optimizeLocalSearch: false, syncLinkedGroups: true, multiStartRuns: 1, seed: 1 };
+  const options: Parameters<typeof generateAutomatedSchedule>[1] = { scope: 'faculty', semesterId: 'S1', courseId: '', degreeId: '', respectLocked: true, avoidSameDayRepeat: true, preferDefaultRoom: true, respectProfessorPreferences: true, minimizeBuildingSwitches: true, enforceProfessorMaxHours: true, optimizeLocalSearch: false, syncLinkedGroups: true, multiStartRuns: 1, seed: 1 };
   const usage = new Map<string, number>();
   for (const s of state.sessions) if (s.semesterId === 'S1') usage.set(s.roomId, (usage.get(s.roomId) ?? 0) + 1);
   const excluded = [...usage].sort((a, b) => b[1] - a[1])[0][0];
@@ -751,12 +710,12 @@ runTest('Excel: cuadrante semanal de ida y vuelta', () => {
 
 runTest('Calendario: fechas de periodos derivadas de las semanas', () => {
   const state = createSeedState();
-  assert.equal(dateTexts(state).length, 64);
+  assert.equal(dateTexts(state).length, 72);
   // Los datos iniciales traen seis textos que difieren del cálculo; se avisa, no se cambian solos.
   assert.equal(outdatedDates(state).length, 6);
   const fixed = syncDates(state, state, 'outdated');
   assert.equal(outdatedDates(fixed).length, 0);
-  return '64 textos; 6 difieren en los datos iniciales';
+  return '72 textos; 6 difieren en los datos iniciales';
 });
 
 runTest('Calendario: diez cursos siguientes sin fechas heredadas ni fallos .ics', () => {
@@ -793,6 +752,46 @@ runTest('Calendario: semana actual en distintos momentos del curso', () => {
   assert.match(nextHoliday(state, new Date('2026-12-13T00:00:00Z')), /2027/);
   assert.equal(weekShort(state, 'S1', 4), '28 sep-2 oct');
   return 'antes, durante, entre semestres y al final';
+});
+
+runTest('Datos de fabrica sin matriculas ni aforos, con festivos y semanas 14-15', () => {
+  const state = createSeedState();
+  assert.ok(!JSON.stringify(state).includes('enrolledStudents'), 'No debe haber matriculas');
+  assert.ok(state.rooms.every((r) => r.capacity === 0), 'Ningun aforo sin fuente');
+  const holidays = state.config.nonTeachingPeriods ?? [];
+  const free = (iso: string) => holidays.some((h) => h.startDate <= iso && h.endDate >= iso);
+  assert.ok(free('2026-11-02'), '2 de noviembre festivo');
+  assert.ok(!free('2026-12-07'), '7 de diciembre lectivo');
+  for (const courseId of ['course-ep-3c', 'course-ep-3d', 'course-ep-3e', 'course-ep-3f']) {
+    const late = state.sessions.filter((x) => x.courseId === courseId && x.semesterId === 'S2' && x.periodId?.endsWith('-w1415'));
+    assert.ok(late.length > 0, `${courseId} sin clases en las semanas 14-15`);
+  }
+  return 'correcto';
+});
+
+runTest('Datos guardados antiguos: se actualizan sin perder cambios propios', () => {
+  const seed6 = createSeedState();
+  const old = {
+    ...seed6,
+    version: 5,
+    sharedAttendance: [],
+    courses: seed6.courses.map((c) => ({ ...c, enrolledStudents: 60 })),
+    rooms: seed6.rooms.map((r) => (r.id === 'room-a11' ? { ...r, capacity: 65 } : r.id === 'room-a15' ? { ...r, capacity: 80 } : r)),
+    config: {
+      ...seed6.config,
+      nonTeachingPeriods: (seed6.config.nonTeachingPeriods ?? [])
+        .filter((h) => h.id !== 'nt-s1-difuntos')
+        .map((h) => (h.id === 'nt-s1-puente-dic' ? { ...h, startDate: '2026-12-07' } : h)),
+    },
+  } as unknown as AppState;
+  const next = migrateToV6(old, seed6);
+  const check = validateState(next);
+  assert.ok(check.valid, check.error);
+  assert.ok(!JSON.stringify(next).includes('enrolledStudents') && !('sharedAttendance' in next));
+  assert.equal(next.rooms.find((r) => r.id === 'room-a11')!.capacity, 0, 'Aforo de fabrica retirado');
+  assert.equal(next.rooms.find((r) => r.id === 'room-a15')!.capacity, 80, 'Aforo escrito por la persona conservado');
+  assert.ok(next.config.nonTeachingPeriods?.some((h) => h.id === 'nt-s1-difuntos'));
+  return 'correcto';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

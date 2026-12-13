@@ -23,11 +23,23 @@ import {
   Subject,
 } from '../types/schedule';
 import { syncDates } from '../engine/teachingDates';
+import { migrateToV6 } from './migrateV6';
 
 const STORAGE_KEY = 'educ_horarios_ulpgc_state_v1';
 const SCENARIOS_STORAGE_KEY = 'educ_horarios_ulpgc_scenarios_v1';
 const MAX_HISTORY = 25;
 const MAX_SCENARIOS = 6;
+
+/** Lleva un estado guardado (navegador o copia completa) a la versión vigente. */
+function upgradeState(state: AppState): AppState {
+  return (state.version ?? 1) < 6 ? migrateToV6(loadInitialState(JSON.stringify(state)), createSeedState()) : state;
+}
+
+function loadStoredState(raw:string|null): AppState {
+  if (!raw) return createSeedState();
+  const loaded = loadInitialState(raw);
+  return ((JSON.parse(raw) as AppState).version ?? 1) < 6 ? migrateToV6(loaded, createSeedState()) : loaded;
+}
 
 function loadInitialState(raw:string|null): AppState {
     if (!raw) return createSeedState();
@@ -50,7 +62,7 @@ function loadInitialState(raw:string|null): AppState {
     // Auto-upgrade from earlier versions (< v5):
     // - < v4: install Educación Infantil weekPeriods + Doble Grado EI+EP 26-27
     // - < v5: remove legacy invented seed professors (keeping real user-added ones) & hydrate official ULPGC subject codes
-    if (parsedVersion < STORAGE_SCHEMA_VERSION) {
+    if (parsedVersion < 5) {
       const mergedDegrees = [
         ...parsed.degrees,
         ...seed.degrees.filter((sd) => !parsed.degrees.some((d) => d.id === sd.id)),
@@ -90,10 +102,6 @@ function loadInitialState(raw:string|null): AppState {
         .filter((c) => !degreesToReplace.has(c.degreeId))
         .map((c) => ({
           ...c,
-          enrolledStudents:
-            typeof c.enrolledStudents === 'number'
-              ? c.enrolledStudents
-              : undefined,
           semesters: {
             S1: { ...c.semesters.S1, slotIds: c.semesters.S1.slotIds ?? ['8-10', '10-12', '12-14'] },
             S2: { ...c.semesters.S2, slotIds: c.semesters.S2.slotIds ?? ['8-10', '10-12', '12-14'] },
@@ -129,7 +137,7 @@ function loadInitialState(raw:string|null): AppState {
       return {
         ...seed,
         ...parsed,
-        version: STORAGE_SCHEMA_VERSION,
+        version: 5,
         config: {
           ...seed.config,
           ...parsed.config,
@@ -183,7 +191,7 @@ function readProtectedState(): {state: AppState; blocked: boolean; warning: stri
     original=localStorage.getItem(STORAGE_KEY);
     const oldVersion=original ? JSON.parse(original).version??1 : STORAGE_SCHEMA_VERSION;
     if(original && oldVersion>=STORAGE_SCHEMA_VERSION){const rawCheck=validateState(JSON.parse(original));if(!rawCheck.valid)throw new Error(rawCheck.error);}
-    const state=loadInitialState(original);
+    const state=loadStoredState(original);
     const check=validateState(state);
     if(!check.valid) throw new Error(check.error);
     if(oldVersion<STORAGE_SCHEMA_VERSION) return {state,blocked:false,warning:'Migración pendiente de respaldo previo; conserva el JSON original.',original,storageRaw:original};
@@ -869,7 +877,7 @@ export function useScheduleStore() {
   const importFullState = useCallback(
     (nextState: AppState) => {
       if(!validateState(nextState).valid) return;
-      commit(() => ({ ...nextState, version: STORAGE_SCHEMA_VERSION }));
+      commit(() => ({ ...upgradeState(nextState), version: STORAGE_SCHEMA_VERSION }));
     },
     [commit]
   );

@@ -84,7 +84,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           id: `c-${c.id}`,
           category: 'Cursos y grupos',
           title: c.fullTitle,
-          subtitle: `${deg?.shortName ?? ''} · ${c.enrolledStudents !== undefined && c.enrolledStudents > 0 ? `${c.enrolledStudents} estudiantes` : 'Matrícula sin datos'}`,
+          subtitle: `${deg?.shortName ?? ''}`,
           selection: { type: 'course', degreeId: c.degreeId, courseId: c.id },
         });
       }
@@ -100,7 +100,7 @@ export const QuickSearchModal: React.FC<QuickSearchModalProps> = ({
           id: `r-${r.id}`,
           category: 'Aulas',
           title: r.name,
-          subtitle: `${r.building} · ${ROOM_TYPE_LABELS[r.type]} · ${r.capacity} plazas`,
+          subtitle: `${r.building} · ${ROOM_TYPE_LABELS[r.type]}${r.capacity ? ` · ${r.capacity} plazas` : ''}`,
           selection: { type: 'room', roomId: r.id },
         });
         roomCount++;

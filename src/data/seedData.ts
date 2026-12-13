@@ -34,7 +34,7 @@ import {
 
 import { resolveUlpgcSubjectCode } from './ulpgcSubjectCodes';
 
-export const STORAGE_SCHEMA_VERSION = 5;
+export const STORAGE_SCHEMA_VERSION = 6;
 
 /**
  * Identifica los IDs de la plantilla ficticia antigua (v1-v4) para limpiarlos
@@ -82,9 +82,16 @@ const defaultConfig: FacultyConfig = {
       semesterId: 'S1',
     },
     {
+      id: 'nt-s1-difuntos',
+      label: 'Todos los Santos (festivo trasladado)',
+      startDate: '2026-11-02',
+      endDate: '2026-11-02',
+      semesterId: 'S1',
+    },
+    {
       id: 'nt-s1-puente-dic',
-      label: 'Constitución e Inmaculada Concepción',
-      startDate: '2026-12-07',
+      label: 'Inmaculada Concepción',
+      startDate: '2026-12-08',
       endDate: '2026-12-08',
       semesterId: 'S1',
     },
@@ -139,7 +146,7 @@ const rooms: Room[] = [
     shortName: 'AULA A11',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-a15',
@@ -147,7 +154,7 @@ const rooms: Room[] = [
     shortName: 'AULA A15',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-25',
@@ -155,7 +162,7 @@ const rooms: Room[] = [
     shortName: 'AULA 2.5',
     building: 'Aulario de la Facultad de Ciencias de la Educación',
     type: 'ordinaria',
-    capacity: 60,
+    capacity: 0,
   },
   {
     id: 'room-05',
@@ -163,7 +170,7 @@ const rooms: Room[] = [
     shortName: 'AULA 0.5',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 45,
+    capacity: 0,
   },
   {
     id: 'room-06',
@@ -171,7 +178,7 @@ const rooms: Room[] = [
     shortName: 'AULA 0.6',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 45,
+    capacity: 0,
   },
   {
     id: 'room-inf1',
@@ -179,7 +186,7 @@ const rooms: Room[] = [
     shortName: 'Aula Informática',
     building: 'Edificio FCEDU',
     type: 'informatica',
-    capacity: 60,
+    capacity: 0,
   },
   {
     id: 'room-a12',
@@ -187,7 +194,7 @@ const rooms: Room[] = [
     shortName: 'AULA A12',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 70,
+    capacity: 0,
   },
   ...primariaRooms,
   ...infantilRooms,
@@ -204,7 +211,6 @@ const courses: CourseGroup[] = [
     yearNumber: 1,
     label: 'PRIMERO',
     fullTitle: 'PRIMERO DE EDUCACIÓN SOCIAL',
-    enrolledStudents: 55,
     semesters: {
       S1: {
         enabled: true,
@@ -228,7 +234,6 @@ const courses: CourseGroup[] = [
     yearNumber: 2,
     label: 'SEGUNDO',
     fullTitle: 'SEGUNDO DE EDUCACIÓN SOCIAL',
-    enrolledStudents: 50,
     semesters: {
       S1: {
         enabled: true,
@@ -250,7 +255,6 @@ const courses: CourseGroup[] = [
     yearNumber: 3,
     label: 'TERCERO',
     fullTitle: 'TERCERO DE EDUCACIÓN SOCIAL',
-    enrolledStudents: 48,
     semesters: {
       S1: {
         enabled: true,
@@ -272,7 +276,6 @@ const courses: CourseGroup[] = [
     yearNumber: 4,
     label: 'CUARTO',
     fullTitle: 'CUARTO DE EDUCACIÓN SOCIAL',
-    enrolledStudents: 35,
     semesters: {
       S1: {
         enabled: true,

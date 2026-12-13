@@ -4,21 +4,20 @@ import {physicalClass,prepareRelocation,relocationCanApply,type Destination,type
 import {studentProfile,defaultStudentPreferences,optimizeStudentGroup} from './studentOptimization';
 import {teacherProfile} from './teacherPlanning';
 import {validateState} from './stateValidation';
-export const alternativeProfiles=['balanced','student','teacher','rooms','stable','custom'] as const;
+export const alternativeProfiles=['balanced','student','teacher','stable','custom'] as const;
 export type AlternativeProfile=typeof alternativeProfiles[number];
-export const alternativeLabels:Record<AlternativeProfile,string>={balanced:'Equilibrado',student:'Alumnado',teacher:'Profesorado',rooms:'Espacios',stable:'Estabilidad',custom:'Personalizado'};
-export type AlternativeWeights={student:number;teacher:number;rooms:number;changes:number};
-export const defaultAlternativeWeights:AlternativeWeights={student:3,teacher:2,rooms:1,changes:1};
-export type Alternative={proposal:Relocation;studentGain:number|null;teacherGain:number|null;seatGain:number;studentGroups:number;teacherCount:number;teacherComplete:boolean;changedRecords:number;studentDelta:{gapMinutes:number;buildingSwitches:number;days:number;longDayMinutes:number}|null};
+export const alternativeLabels:Record<AlternativeProfile,string>={balanced:'Equilibrado',student:'Alumnado',teacher:'Profesorado',stable:'Estabilidad',custom:'Personalizado'};
+export type AlternativeWeights={student:number;teacher:number;changes:number};
+export const defaultAlternativeWeights:AlternativeWeights={student:3,teacher:2,changes:1};
+export type Alternative={proposal:Relocation;studentGain:number|null;teacherGain:number|null;studentGroups:number;teacherCount:number;teacherComplete:boolean;changedRecords:number;studentDelta:{gapMinutes:number;buildingSwitches:number;days:number;longDayMinutes:number}|null};
 // Scores are local deltas, not institutional quality certifications. Unknown is never a measured zero.
 export function alternativeScore(a:Alternative,p:AlternativeProfile,w=defaultAlternativeWeights):number|null{
  if(p==='student')return a.studentGain;
  if(p==='teacher')return a.teacherComplete?a.teacherGain:null;
- if(p==='rooms')return a.seatGain/10;
  if(p==='stable')return -a.changedRecords;
  const weights=p==='balanced'?defaultAlternativeWeights:w;
  if((weights.student>0&&a.studentGain===null)||(weights.teacher>0&&(!a.teacherComplete||a.teacherGain===null)))return null;
- return (a.studentGain??0)*weights.student+(a.teacherGain??0)*weights.teacher+a.seatGain/10*weights.rooms-a.changedRecords*weights.changes;
+ return (a.studentGain??0)*weights.student+(a.teacherGain??0)*weights.teacher-a.changedRecords*weights.changes;
 }
 export function rankAlternatives(pool:Alternative[],p:AlternativeProfile,w=defaultAlternativeWeights){
  // The unchanged timetable has score zero; only strictly positive alternatives replace it.
@@ -33,7 +32,7 @@ export function generateScheduleAlternatives(state:AppState,semester:SemesterId,
  const queues:{id:string;dest:Destination}[][]=[];
  for(const row of rows){let members;try{members=physicalClass(state,row.id);}catch{continue;}const key=members.map(s=>s.id).sort().join('|');if(seen.has(key)||members.some(s=>s.locked))continue;seen.add(key);
  const slot=state.config.timeSlots.find(t=>t.id===row.slotId)!,room=state.rooms.find(r=>r.id===row.roomId)!;
- const rs=state.rooms.filter(r=>r.id!==room.id&&r.type===room.type&&r.capacity<=room.capacity).sort((a,b)=>b.capacity-a.capacity||a.id.localeCompare(b.id));
+ const rs=state.rooms.filter(r=>r.id!==room.id&&r.type===room.type).sort((a,b)=>a.id.localeCompare(b.id));
  const times=state.config.timeSlots.filter(t=>t.id!==slot.id&&Math.round((t.endHour-t.startHour)*60)===Math.round((slot.endHour-slot.startHour)*60));
  const a=rs.map(r=>({day:row.day,slotId:row.slotId,roomId:r.id}));
  const b=(allowDayChange?state.config.activeDays:[row.day]).flatMap(day=>(day===row.day?times:[slot,...times]).map(t=>({day,slotId:t.id,roomId:row.roomId})));
@@ -52,8 +51,7 @@ export function generateScheduleAlternatives(state:AppState,semester:SemesterId,
  let sg:number|null=0,tg:number|null=teachers.length?0:null;const delta={gapMinutes:0,buildingSwitches:0,days:0,longDayMinutes:0};
  for(const id of groups){const a=sp(id),b=studentProfile(next,semester,id,pref);if(a.weeks.some((m,i)=>Boolean(m)!==Boolean(b.weeks[i]))||a.assessed===0||members.filter(s=>s.courseId===id).some(s=>{const range=sessionTeachingRange(state,s);return !range||a.weeks.slice(range[0]-1,range[1]).some(m=>m===null);}))sg=null;else if(sg!==null){sg+=a.score-b.score;delta.gapMinutes+=a.totals.gaps-b.totals.gaps;delta.buildingSwitches+=a.totals.travel-b.totals.travel;delta.days+=a.totals.days-b.totals.days;delta.longDayMinutes+=a.totals.longDays-b.totals.longDays;}}
  for(const id of teachers){const a=tp(id),b=teacherProfile(next,semester,id);if(a.weeks.some((x,i)=>x.gaps===null||b.weeks[i].gaps===null))tg=null;else if(tg!==null)tg+=teacherCost(a)-teacherCost(b);}
- const old=state.rooms.find(r=>r.id===members[0].roomId)!,room=state.rooms.find(r=>r.id===proposal.destination.roomId)!;
- pool.push({proposal,studentGain:sg,teacherGain:tg,seatGain:old.capacity-room.capacity,studentGroups:groups.length,teacherCount:teachers.length,teacherComplete:members.every(s=>Boolean(s.professorId)),changedRecords:members.length,studentDelta:sg===null?null:delta});
+ pool.push({proposal,studentGain:sg,teacherGain:tg,studentGroups:groups.length,teacherCount:teachers.length,teacherComplete:members.every(s=>Boolean(s.professorId)),changedRecords:members.length,studentDelta:sg===null?null:delta});
  };
  // Reserve part of the validation budget for the R13 pre-ranked student search.
  // Its screened domain overlaps the generic domain; count validation attempts, not unique destinations.

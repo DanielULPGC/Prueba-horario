@@ -43,7 +43,6 @@ interface ScenarioEval {
   penalty: number;
   totalSessions: number;
   independentErrors:number;
-  missingEvidence:number;
 }
 
 function evaluateSessions(
@@ -59,7 +58,6 @@ function evaluateSessions(
   return {
     label,
     independentErrors:independent.violations.length,
-    missingEvidence:independent.unknownAttendanceSessions+independent.estimatedAttendanceSessions,
     errors: conflicts.filter((c) => c.severity === 'error').length,
     warnings: conflicts.filter((c) => c.severity === 'warning').length,
     morningGaps: metrics.morningStudentGaps ?? metrics.studentGaps,
@@ -138,10 +136,9 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
     directional?: boolean;
   }> = [
     {label:'Sesiones programadas (recuento)',a:evalA.totalSessions,b:evalB?.totalSessions??null},
-    {label:'Incumplimientos del validador independiente',a:evalA.independentErrors,b:evalB?.independentErrors??null},
-    {label:'Sesiones con matrícula estimada o desconocida',a:evalA.missingEvidence,b:evalB?.missingEvidence??null},
+    {label:'Incidencias de la comprobación',a:evalA.independentErrors,b:evalB?.independentErrors??null},
     { label: 'Conflictos críticos (solapamientos / errores)', a: evalA.errors, b: evalB?.errors ?? null },
-    { label: 'Avisos activos (aforo, carga, pendientes)', a: evalA.warnings, b: evalB?.warnings ?? null },
+    { label: 'Avisos activos (carga, pendientes)', a: evalA.warnings, b: evalB?.warnings ?? null },
     ...(quality?[
       {label:'Ocupación física de aulas (minutos acumulados en semanas)',a:quality.before.roomOccupiedMinutes,b:quality.after.roomOccupiedMinutes},
       {label:'Huecos de grupos evaluables (minutos acumulados)',a:quality.before.gapMinutes,b:quality.after.gapMinutes,directional:true},
@@ -291,7 +288,7 @@ export const ScenarioComparatorModal: React.FC<ScenarioComparatorModalProps> = (
             </div>
           </div>
 
-          <p className="text-xs text-slate-600">Cada escenario completo se evalúa con sus propios catálogos. Los minutos se acumulan en semanas teóricas; no se descuentan festivos. Solo se califican diferencias de huecos y desplazamientos con cobertura observada y contexto equivalentes, sin turnos ambiguos ni incumplimientos del validador independiente. No acredita completitud curricular. Las diferencias de métricas no demuestran una mejora si cambiaron datos, restricciones o cobertura de sesiones. Las capturas antiguas sin catálogo se conservan, pero no se comparan ni restauran.</p>
+          <p className="text-xs text-slate-600">Cada escenario completo se evalúa con sus propios catálogos. Los minutos se acumulan en semanas teóricas; no se descuentan festivos. Solo se califican diferencias de huecos y desplazamientos con cobertura observada y contexto equivalentes, sin turnos ambiguos ni incidencias de la comprobación. No acredita completitud curricular. Las diferencias de métricas no demuestran una mejora si cambiaron datos, restricciones o cobertura de sesiones. Las capturas antiguas sin catálogo se conservan, pero no se comparan ni restauran.</p>
           {scenarioBId && scenarios.find(s=>s.id===scenarioBId)?.fullState && <p className="text-xs text-slate-700">Campos diferentes respecto al estado actual: {scenarioDiff(state,scenarios.find(s=>s.id===scenarioBId)!.fullState!).join(', ') || 'ninguno'}.</p>}
           {evalB&&!comparable&&<p className="text-xs font-medium text-slate-700">Comparación descriptiva: cobertura por oferta, modalidad, semana y minutos, catálogos, ambigüedad o incidencias impiden calificar las diferencias como mejoras.</p>}
           {/* Comparison table */}

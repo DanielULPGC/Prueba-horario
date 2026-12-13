@@ -267,7 +267,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             <summary className="cursor-pointer font-semibold">Detalle de los cambios</summary>
             <div className="max-h-64 overflow-auto mt-2 space-y-1">
               {previewBase?.sessions.filter(s=>removedIds.has(s.id)).map(s=><p key={'x'+s.id}>Sale: {previewBase.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.day} · {s.slotId}</p>)}
-              {preview.rooms.map(r=><p key={'r'+r.id}>Aula: {r.name} · {r.capacity} plazas · {r.building}</p>)}
+              {preview.rooms.map(r=><p key={'r'+r.id}>Aula: {r.name}{r.capacity ? ` · ${r.capacity} plazas` : ''} · {r.building}</p>)}
               {preview.professors.map(p=><p key={'p'+p.id}>Docente: {p.name} · {p.department} · {p.maxWeeklyHours} h</p>)}
               {preview.subjects.map(s=><p key={'o'+s.id}>Oferta: {s.name} · {s.courseId} · {s.semesterId} · {s.sessionsPerWeek} bloques</p>)}
               {preview.sessions.map(s=><p key={'s'+s.id}>Sesión: {state.subjects.find(x=>x.id===s.subjectId)?.name??preview.subjects.find(x=>x.id===s.subjectId)?.name??s.subjectId} · {s.courseId} · {s.semesterId} · {s.day} · {s.slotId} · {s.roomId} · {s.kind} · {s.periodId??'sin periodo'}</p>)}

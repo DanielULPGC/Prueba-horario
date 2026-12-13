@@ -33,7 +33,7 @@ import {
 import { useScheduleStore } from './store/useScheduleStore';
 import { detectConflicts } from './engine/conflictDetector';
 import { generateAutomatedSchedule } from './engine/schedulerSolver';
-import { createGenerationDraft, draftCanApply, draftCapacityEstimateOnly, type GenerationDraft } from './engine/generationDraft';
+import { createGenerationDraft, draftCanApply, type GenerationDraft } from './engine/generationDraft';
 import type { SolverWorkerResponse } from './engine/solverWorker';
 import { excludeRooms } from './engine/generationLimits';
 import { validateReservations } from './engine/roomReservations';
@@ -184,7 +184,7 @@ export default function App() {
   const reviewSolverResult = (result: ReturnType<typeof generateAutomatedSchedule>, base: typeof state, options: GenerationOptions) => {
     try {
       setDraft(createGenerationDraft(base, options, result));
-      showToast('Propuesta calculada. Revisa el horario y los aforos antes de aplicar.');
+      showToast('Propuesta calculada. Revisa el horario antes de aplicar.');
     } catch (error) {
       showToast(`No se pudo preparar la propuesta: ${error instanceof Error ? error.message : String(error)}`);
     }
@@ -194,13 +194,10 @@ export default function App() {
     if (left) window.alert(`Atención: ${left} clases siguen en aulas que has excluido. Están fijadas, son de un periodo de continuidad o quedan fuera del ámbito elegido; cámbialas a mano.`);
   };
   const applyReviewedDraft = () => {
-    const strictOk = Boolean(draft && draftCanApply(draft, latestState.current));
-    const estimateOnly = draft && !strictOk ? draftCapacityEstimateOnly(draft, latestState.current) : null;
-    if (!draft || (!strictOk && !estimateOnly)) {showToast('Propuesta no aplicable. Genera de nuevo o resuelve las incidencias.');return;}
+    if (!draft || !draftCanApply(draft, latestState.current)) {showToast('Propuesta no aplicable. Genera de nuevo o resuelve las incidencias.');return;}
     const semester = draft.options.semesterId, ledger = weekly.ledgers[semester];
     if (JSON.stringify(ledger?.reservations ?? []) !== draftReservations.current) {showToast('Las reservas han cambiado desde el cálculo. Genera de nuevo.');return;}
-    const warning = estimateOnly ? `La propuesta supera el aforo según cifras estimadas, no verificadas (avisos en el semestre: horario actual ${estimateOnly.base}, propuesta ${estimateOnly.proposal}). ` : '';
-    if (!window.confirm(`${warning}¿Aplicar al horario de trabajo la propuesta revisada? Puedes deshacer esta operación.`)) return;
+    if (!window.confirm('¿Aplicar al horario de trabajo la propuesta revisada? Puedes deshacer esta operación.')) return;
     // Un registro que solo tiene reservas sigue siendo válido si la propuesta las respeta.
     if (ledger && !ledger.incidents.length && ledgerStatus(draft.base, semester, ledger) === 'current') {
       const next = { ...draft.base, sessions: draft.result.sessions };
@@ -809,7 +806,6 @@ export default function App() {
             lastReport={draft?.result.report ?? null}
             draft={draft}
             onApplyDraft={applyReviewedDraft}
-            onNavigate={(section) => {setShowAutoGenModal(false);setActiveNav(section);}}
             isRunning={isSolverRunning}
             progress={solverProgress}
             canUndo={store.canUndo}

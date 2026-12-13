@@ -5,7 +5,6 @@ import {validateScheduleIndependently} from './independentValidator';
 import {detectConflicts} from './conflictDetector';
 import {physicalClass} from './sessionRelocation';
 import {sessionTeachingRange} from './academicCalendar';
-import {resolveAttendance} from './attendance';
 
 // Common admission boundary for the fixed-catalogue standalone rehearsal.
 // Compare against the trusted preceding state (edit) or embedded initial
@@ -64,7 +63,6 @@ export function academicTransitionErrors(before:AppState,next:AppState,sem:Semes
   if((group.parallelRoomIds?.length??0)>1&&(!group.parallelRoomIds!.includes(room.id)||s.parallelRoomId!==room.id))errors.push('Columna paralela incompatible: '+s.id);
   if((group.parallelRoomIds?.length??0)<=1&&a.parallelRoomId!==s.parallelRoomId)errors.push('Columna paralela alterada: '+s.id);
   if(!sessionTeachingRange(next,s))errors.push('Periodo lectivo no identificable: '+s.id);
-  if(resolveAttendance(next.courses.find(x=>x.id===s.courseId),s.kind,sub).status==='unknown')errors.push('Matrícula no identificable: '+s.id);
   if(s.sharedOfferKey){
    try{const x=physicalClass(before,s.id).map(r=>r.id).sort(),y=physicalClass(next,s.id).map(r=>r.id).sort();if(!same(x,y)||x.some(id=>!same(position(now.get(id)!).slice(0,3),position(s).slice(0,3))))errors.push('Clase compartida dividida o fusionada: '+s.id);}
    catch(e){errors.push('Vinculación no evaluable: '+s.id+' · '+String(e));}

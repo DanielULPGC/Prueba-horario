@@ -22,7 +22,7 @@ export const infantilRooms: Room[] = [
     shortName: 'AULA A21',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-a22',
@@ -30,7 +30,7 @@ export const infantilRooms: Room[] = [
     shortName: 'AULA A22',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 55,
+    capacity: 0,
   },
   {
     id: 'room-a25',
@@ -38,7 +38,7 @@ export const infantilRooms: Room[] = [
     shortName: 'AULA A25',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-a26',
@@ -46,7 +46,7 @@ export const infantilRooms: Room[] = [
     shortName: 'AULA A26',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 55,
+    capacity: 0,
   },
   {
     id: 'room-a27',
@@ -54,7 +54,7 @@ export const infantilRooms: Room[] = [
     shortName: 'AULA A27',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-20',
@@ -62,7 +62,7 @@ export const infantilRooms: Room[] = [
     shortName: 'AULA 2.0',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-07',
@@ -70,7 +70,7 @@ export const infantilRooms: Room[] = [
     shortName: 'AULA 0.7',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 55,
+    capacity: 0,
   },
   {
     id: 'room-gim',
@@ -78,7 +78,7 @@ export const infantilRooms: Room[] = [
     shortName: 'Gimnasio',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 55,
+    capacity: 0,
   },
   {
     id: 'room-ing',
@@ -86,7 +86,7 @@ export const infantilRooms: Room[] = [
     shortName: 'Taller inglés',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 50,
+    capacity: 0,
   },
   {
     id: 'room-len',
@@ -94,7 +94,7 @@ export const infantilRooms: Room[] = [
     shortName: 'Taller lengua',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 50,
+    capacity: 0,
   },
   {
     id: 'room-exp',
@@ -102,7 +102,7 @@ export const infantilRooms: Room[] = [
     shortName: 'Taller experimentales',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 50,
+    capacity: 0,
   },
   {
     id: 'room-ef2',
@@ -110,7 +110,7 @@ export const infantilRooms: Room[] = [
     shortName: 'Aula taller EF 2',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 55,
+    capacity: 0,
   },
 ];
 
@@ -125,7 +125,6 @@ export const infantilCourses: CourseGroup[] = [
     groupCode: 'A',
     label: 'PRIMERO A',
     fullTitle: '1ºA EDUCACIÓN INFANTIL',
-    enrolledStudents: 55,
     semesters: {
       S1: { enabled: true, days: DAYS_LJ, slotIds: MORNING_SLOTS, defaultRoomId: 'room-a21' },
       S2: { enabled: true, days: DAYS_LJ, slotIds: MORNING_SLOTS, defaultRoomId: 'room-a21' },
@@ -138,7 +137,6 @@ export const infantilCourses: CourseGroup[] = [
     groupCode: 'B',
     label: 'PRIMERO B',
     fullTitle: '1ºB EDUCACIÓN INFANTIL',
-    enrolledStudents: 55,
     semesters: {
       S1: { enabled: true, days: DAYS_LJ, slotIds: AFTERNOON_SLOTS, defaultRoomId: 'room-a21' },
       S2: { enabled: true, days: DAYS_LJ, slotIds: AFTERNOON_SLOTS, defaultRoomId: 'room-a21' },
@@ -153,7 +151,6 @@ export const infantilCourses: CourseGroup[] = [
     groupCode: 'A',
     label: 'SEGUNDO A',
     fullTitle: '2ºA EDUCACIÓN INFANTIL',
-    enrolledStudents: 55,
     semesters: {
       S1: {
         enabled: true,
@@ -201,7 +198,6 @@ export const infantilCourses: CourseGroup[] = [
     groupCode: 'B',
     label: 'SEGUNDO B',
     fullTitle: '2ºB EDUCACIÓN INFANTIL',
-    enrolledStudents: 55,
     semesters: {
       S1: {
         enabled: true,
@@ -252,7 +248,6 @@ export const infantilCourses: CourseGroup[] = [
     label: 'TERCERO A (MENCIÓN EXPRESIÓN Y DESARROLLO DE LA CREATIVIDAD Y MENCIÓN INGLÉS)',
     fullTitle: '3ºA EDUCACIÓN INFANTIL',
     subtitle: 'MENCIÓN SEGUNDA LENGUA INGLÉS · MENCIÓN EXPRESIÓN Y DESARROLLO DE LA CREATIVIDAD',
-    enrolledStudents: 50,
     semesters: {
       S1: {
         enabled: true,
@@ -307,7 +302,6 @@ export const infantilCourses: CourseGroup[] = [
     label: 'TERCERO B (MENCIÓN EDUCACIÓN EMOCIONAL Y MENCIÓN EDUCACIÓN INCLUSIVA)',
     fullTitle: '3ºB EDUCACIÓN INFANTIL',
     subtitle: 'MENCIÓN EDUCACIÓN INCLUSIVA · MENCIÓN EDUCACIÓN EMOCIONAL',
-    enrolledStudents: 50,
     semesters: {
       S1: {
         enabled: true,
@@ -364,7 +358,6 @@ export const infantilCourses: CourseGroup[] = [
     label: 'CUARTO A (MENCIÓN EXPRESIÓN Y DESARROLLO DE LA CREATIVIDAD Y MENCIÓN INGLÉS)',
     fullTitle: '4ºA EDUCACIÓN INFANTIL',
     subtitle: 'MENCIÓN SEGUNDA LENGUA INGLÉS · MENCIÓN EXPRESIÓN Y DESARROLLO DE LA CREATIVIDAD',
-    enrolledStudents: 45,
     semesters: {
       S1: {
         enabled: true,
@@ -398,7 +391,6 @@ export const infantilCourses: CourseGroup[] = [
     label: 'CUARTO B (MENCIÓN INCLUSIVA Y MENCIÓN EDUCACIÓN EMOCIONAL)',
     fullTitle: '4ºB EDUCACIÓN INFANTIL',
     subtitle: 'MENCIÓN EDUCACIÓN EMOCIONAL · MENCIÓN EDUCACIÓN INCLUSIVA',
-    enrolledStudents: 45,
     semesters: {
       S1: {
         enabled: true,

@@ -1,6 +1,5 @@
 import type {AppState, ScheduledSession, SessionKind, Subject, WeekPeriod} from '../types/schedule';
 import {validateState} from './stateValidation';
-import {resolveAttendance,resolvePhysicalAttendance} from './attendance';
 import {detectConflicts} from './conflictDetector';
 import {validateScheduleIndependently} from './independentValidator';
 import {completeDocumentedPeriods,periodCoverage,PERIOD_BLOCK_LIMIT,PERIOD_SEARCH_LIMIT,type PeriodCompletionResult} from './periodCompletion';
@@ -55,14 +54,13 @@ export function completeCoordinatedPeriods(state:AppState,subjectId:string):Peri
   const expected=members.map(s=>s.periodBlockRequirements!.find(r=>r.periodId===pFor(s).id)!.counts[kind]);
   if(new Set(expected).size!==1)return stop('Recuentos documentales diferentes entre ofertas vinculadas');
   const n=expected[0];if(!n)continue;
-  if(members.some(s=>resolveAttendance(course(s),kind,s).count===null))return stop('Matrícula de alguna oferta no evaluable');
   const allowedRoom=(s:Subject,roomId:string)=>{const room=state.rooms.find(r=>r.id===roomId),sem=course(s).semesters[semester];return !!room&&room.type===s.requiredRoomType&&(!(kind==='desdoblado'&&s.desdobladoRoomId)||s.desdobladoRoomId===roomId)&&((sem.parallelRoomIds?.length??0)<2||sem.parallelRoomIds!.includes(roomId));};
   const anchorMap=new Map<string,ScheduledSession[]>();
   for(const row of related.filter(s=>s.kind===kind&&s.periodId===pFor(members.find(m=>m.id===s.subjectId)!).id)){
    const k=physical(row),a=anchorMap.get(k)??[];a.push(row);anchorMap.set(k,a);
   }
   if(anchorMap.size>n||[...anchorMap.values()].some(a=>new Set(a.map(s=>s.subjectId)).size!==a.length))return stop('Sesiones existentes incompatibles con la coincidencia física documentada');
-  const roomFits=(roomId:string)=>{const room=state.rooms.find(r=>r.id===roomId)!;if(!members.every(s=>allowedRoom(s,roomId)))return false;for(let w=pFor(root).startWeek;w<=pFor(root).endWeek;w++){const a=resolvePhysicalAttendance(state,semester,key,kind,w,members.map(s=>({course:course(s),subject:s})));if(a.unknown||a.count>room.capacity)return false;}return true;};
+  const roomFits=(roomId:string)=>members.every(s=>allowedRoom(s,roomId));
   function batch(day:ScheduledSession['day'],start:number,end:number,roomId:string,existing:ScheduledSession[]):Batch|null{
    if(!roomFits(roomId))return null;
    const additions:Batch=[];
@@ -74,7 +72,7 @@ export function completeCoordinatedPeriods(state:AppState,subjectId:string):Peri
   }
   for(const existing of anchorMap.values()){
    const a=existing[0],t=times.get(a.slotId)!;const b=batch(a.day,t.startHour,t.endHour,a.roomId,existing);
-   if(!b)return stop('Anfitrión fijo incompatible con todos los miembros, el aforo o las franjas','NO_SOLUTION_IN_SCOPE');
+   if(!b)return stop('Anfitrión fijo incompatible con todos los miembros, las aulas o las franjas','NO_SOLUTION_IN_SCOPE');
    if(b.length)tasks.push({count:1,domain:[b]});
   }
   const missingPhysical=n-anchorMap.size;if(!missingPhysical)continue;
@@ -83,7 +81,7 @@ export function completeCoordinatedPeriods(state:AppState,subjectId:string):Peri
    const t=times.get(slotId)!;const sig=JSON.stringify([day,t.startHour,t.endHour,room.id]);if(seen.has(sig)||anchorMap.has(sig))continue;seen.add(sig);
    const b=batch(day,t.startHour,t.endHour,room.id,[]);if(b){if(domain.length>=PERIOD_SEARCH_LIMIT)return stop('Dominio demasiado amplio','SEARCH_LIMIT');domain.push(b);}
   }
-  if(!domain.length)return stop('Sin dominio conjunto de aula, franja y aforo','NO_SOLUTION_IN_SCOPE');
+  if(!domain.length)return stop('Sin dominio conjunto de aula y franja','NO_SOLUTION_IN_SCOPE');
   tasks.push({count:missingPhysical,domain});
  }
  if(!result.requested)return stop('Coincidencias y recuentos documentados ya completos','NO_CHANGE');

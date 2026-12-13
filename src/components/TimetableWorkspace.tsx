@@ -1385,11 +1385,6 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                 )}
                 <p className="text-xs sm:text-sm font-semibold text-slate-800 mt-1">
                   {courseRoomHeading}
-                  {activeCourse.enrolledStudents ? (
-                    <span className="font-normal text-xs text-slate-500 ml-2 font-mono tabular-nums">
-                      · {activeCourse.enrolledStudents} estudiantes
-                    </span>
-                  ) : null}
                 </p>
                 {courseSem.headerNote && (
                   <p className="text-xs font-semibold text-[#005A8C] mt-2 pt-2 border-t border-slate-200/80">
@@ -1542,9 +1537,8 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                         {room?.name ?? 'Aula'} · {room?.building ?? ''}
                       </h2>
                       <p className="text-xs text-slate-500">
-                        {room ? ROOM_TYPE_LABELS[room.type] : ''} · Capacidad{' '}
-                        <span className="font-mono tabular-nums">{room?.capacity ?? 0}</span> plazas
-                        · Ocupación semanal:{' '}
+                        {room ? ROOM_TYPE_LABELS[room.type] : ''}{room?.capacity ? ` · ${room.capacity} plazas` : ''}
+                        {' '}· Ocupación semanal:{' '}
                         <span className="font-mono tabular-nums font-semibold text-slate-800">
                           {totalHours} h ({occupancyPct}%)
                         </span>

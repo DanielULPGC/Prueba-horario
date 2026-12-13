@@ -1,10 +1,12 @@
 # Gestor Horario eDUC
 
-Aplicación web para preparar los horarios de las titulaciones de la Facultad de Ciencias de la Educación (ULPGC): generación de propuestas, control de solapamientos y aforos, incidencias y reservas, e intercambio con Excel.
+Aplicación web para preparar los horarios de las titulaciones de la Facultad de Ciencias de la Educación (ULPGC): generación de propuestas, control de solapamientos, incidencias y reservas, e intercambio con Excel.
 
 Publicada en <https://danielulpgc.github.io/Prueba-horario/>.
 
 > Las propuestas que genera son borradores. Deben revisarse antes de difundirlas.
+
+No gestiona matrículas. La capacidad de cada aula es un dato opcional que solo se muestra y se comprueba en las reservas si alguien lo anota en **Aulas**.
 
 ## Uso básico
 

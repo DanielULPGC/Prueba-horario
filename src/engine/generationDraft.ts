@@ -11,13 +11,13 @@ export function createGenerationDraft(base: AppState, options: GenerationOptions
   const candidate: AppState = {...base, sessions: result.sessions};
   const structural = validateState(candidate);
   const strict = structural.valid ? validateScheduleIndependently(candidate, options.semesterId) : null;
-  const detectorErrors = structural.valid ? detectConflicts(candidate, options.semesterId).filter(c=>c.severity==='error'||c.type==='room_capacity_exceeded'||c.type==='professor_overload').length : null;
+  const detectorErrors = structural.valid ? detectConflicts(candidate, options.semesterId).filter(c=>c.severity==='error'||c.type==='professor_overload').length : null;
   const reasons: string[]=[];
-  if(options.enforceRoomCapacity===false || options.enforceProfessorMaxHours===false) reasons.push('Modo exploratorio: vuelve a generar con aforo y carga docente activados.');
+  if(options.enforceProfessorMaxHours===false) reasons.push('Modo exploratorio: vuelve a generar con la carga docente activada.');
   if(!structural.valid) reasons.push(`Propuesta estructuralmente incorrecta: ${structural.error}`);
   if(result.report.totalPlaced!==result.report.totalRequested || result.report.issues.length) reasons.push('Quedan bloques pendientes de colocar.');
   if(result.report.remainingErrors || detectorErrors===null || detectorErrors>0) reasons.push('El detector de restricciones comunica incumplimientos.');
-  if(!result.report.independentValidation || result.report.independentValidation.violations.length || result.report.independentValidation.unknownAttendanceSessions || !strict || strict.violations.length || strict.unknownAttendanceSessions) reasons.push('El control independiente no está completo o identifica incumplimientos o matrícula desconocida.');
+  if(!result.report.independentValidation || result.report.independentValidation.violations.length || !strict || strict.violations.length) reasons.push('El control independiente no está completo o identifica incumplimientos.');
   if(!result.report.transitionValidation || result.report.transitionValidation.violations.length) reasons.push('El control de conservación y completitud no se supera.');
   return {base, options:{...options}, result, candidate, strict, detectorErrors, reasons};
 }
@@ -43,32 +43,4 @@ export function weeklyDraftRows(state: AppState, semester: SemesterId, courseId:
     if(course.semesters[semester].weekPeriods?.length&&!course.semesters[semester].weekPeriods?.some(p=>p.id===s.periodId))return false;
     return sessionInTeachingWeek(state,s,week);
   }).sort((a,b)=>days.indexOf(a.day)-days.indexOf(b.day)||(slots.get(a.slotId)??0)-(slots.get(b.slotId)??0)||a.subjectId.localeCompare(b.subjectId));
-}
-export function draftCapacityGroups(draft: GenerationDraft) {
-  const map=new Map<string,{subjectIds:string[];kind:string;blocks:number;tasks:number;required:number;maximum:number|null;unknown:boolean;estimated:boolean;roomIds:string[]}>();
-  for(const d of draft.result.report.taskDomains??[]){
-    // Also show deficits in the exploratory run, where the solver deliberately did not enforce capacity.
-    if(d.maximumCompatibleCapacity===null || d.requiredCapacityEstimate<=d.maximumCompatibleCapacity)continue;
-    const key=JSON.stringify([[...d.subjectIds].sort(),d.kind,d.requiredCapacityEstimate,d.maximumCompatibleCapacity,d.compatibleRoomIds??[]]);
-    const entry=map.get(key)??{subjectIds:d.subjectIds,kind:d.kind??'normal',blocks:0,tasks:0,required:d.requiredCapacityEstimate,maximum:d.maximumCompatibleCapacity,unknown:false,estimated:false,roomIds:d.compatibleRoomIds??[]};
-    entry.blocks+=d.requestedBlocks;entry.tasks++;entry.unknown ||= Boolean(d.attendanceUnknown);entry.estimated ||= Boolean(d.attendanceEstimated);map.set(key,entry);
-  }
-  return [...map.values()].sort((a,b)=>(b.required-(b.maximum??0))-(a.required-(a.maximum??0)));
-}
-
-/** Second, explicit route: a complete proposal whose only findings are over-capacity
- * computed from ESTIMATED attendance. Verified over-capacity, unknown attendance,
- * unplaced blocks, teacher overload or any other finding keep it blocked.
- * `draftCanApply` is unchanged; callers must ask for explicit confirmation. */
-export function draftCapacityEstimateOnly(draft: GenerationDraft, current: AppState): {base: number; proposal: number} | null {
-  const {report} = draft.result, semester = draft.options.semesterId;
-  const independent = report.independentValidation, transition = report.transitionValidation;
-  if (draft.base !== current || !draft.strict || !independent || !transition) return null;
-  if (report.totalPlaced !== report.totalRequested || report.issues.length || transition.violations.length) return null;
-  const findings = [...draft.strict.violations, ...independent.violations];
-  if (!findings.length || findings.some(v => v.code !== 'CAPACITY_ESTIMATE')) return null;
-  if (draft.strict.unknownAttendanceSessions || independent.unknownAttendanceSessions) return null;
-  if (detectConflicts(draft.candidate, semester).some(c => c.severity === 'error' || c.type === 'professor_overload')) return null;
-  const count = (state: AppState) => detectConflicts(state, semester).filter(c => c.type === 'room_capacity_exceeded').length;
-  return {base: count(draft.base), proposal: count(draft.candidate)};
 }

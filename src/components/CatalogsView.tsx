@@ -8,7 +8,6 @@ import {
 } from 'lucide-react';
 import {
   AppState,
-  AttendanceRecord,
   AvailabilityStatus,
   CourseGroup,
   DAY_LABELS,
@@ -854,25 +853,6 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       className="w-full px-3 py-2 text-xs border border-slate-300 rounded-lg"
                     />
                   </div>
-                  <div>
-                    <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Matrícula (est.)
-                    </label>
-                    <input
-                      aria-label="Matrícula (est.)"
-                      type="number"
-                      min={0}
-                      step={1}
-                      value={editingCourse.enrolledStudents ?? ''}
-                      onChange={(e) =>
-                        setEditingCourse({
-                          ...editingCourse,
-                          enrolledStudents: e.target.value === '' ? undefined : Math.max(0, Math.trunc(Number(e.target.value))),
-                        })
-                      }
-                      className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
-                    />
-                  </div>
                 </div>
 
                 {(['S1', 'S2'] as const).map((sid) => {
@@ -1570,7 +1550,6 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                           ...editingSubject,
                           courseId: e.target.value,
                           degreeId: crs?.degreeId ?? editingSubject.degreeId,
-                          attendanceByKind: e.target.value===editingSubject.courseId?editingSubject.attendanceByKind:undefined,
                         });
                       }}
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
@@ -1593,7 +1572,6 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                         setEditingSubject({
                           ...editingSubject,
                           semesterId: e.target.value as SemesterId,
-                          attendanceByKind: e.target.value===editingSubject.semesterId?editingSubject.attendanceByKind:undefined,
                         })
                       }
                       className="w-full px-3 py-2 text-xs bg-white border border-slate-300 rounded-lg"
@@ -1809,29 +1787,6 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     </div>
                   )}
                 </div>
-              <fieldset className="p-3 border rounded-lg space-y-3 text-xs">
-                <legend className="font-semibold">Matrícula específica por bloque</legend>
-                <p>La matrícula verificada requiere una referencia documental. Para desdoblamientos, indique el tamaño máximo del subgrupo, no el total de la asignatura. Sin registro se usa la estimación de grupo. Al cambiar de curso o semestre se retiran los registros específicos del borrador; deben volver a documentarse.</p>
-                {(['normal','gran_grupo','desdoblado'] as const).map(kind=>{
-                  const record=editingSubject.attendanceByKind?.[kind];
-                  const update=(next: AttendanceRecord | undefined)=>{
-                    const records={...editingSubject.attendanceByKind};
-                    if(next) records[kind]=next; else delete records[kind];
-                    setEditingSubject({...editingSubject,attendanceByKind:records});
-                  };
-                  return <div key={kind} className="grid grid-cols-1 sm:grid-cols-3 gap-2">
-                    <label className="sm:col-span-3 font-medium">{kind==='normal'?'Ordinaria':kind==='gran_grupo'?'Gran grupo':'Desdoblamiento'}</label>
-                    <select aria-label={`Estado de matrícula ${kind}`} className="border rounded p-2" value={record?.status??''} onChange={e=>{
-                      const status=e.target.value;
-                      if(!status)update(undefined);
-                      else if(status==='unknown')update({status,source:record?.source??''});
-                      else if(status==='verified'||status==='estimated')update({status,count:record?.count??NaN,source:record?.source??''});
-                    }}><option value="">Estimación heredada</option><option value="unknown">Desconocida</option><option value="estimated">Estimada específica</option><option value="verified">Verificada (declarada)</option></select>
-                    {record && record.status!=='unknown' && <input aria-label={`Número de estudiantes ${kind}`} type="number" min={0} step={1} className="border rounded p-2" value={Number.isFinite(record.count)?record.count:''} onChange={e=>update({...record,count:e.target.value===''?NaN:Number(e.target.value)})}/>}
-                    {record && <input aria-label={`Fuente ${kind}`} className="border rounded p-2" placeholder="Referencia de procedencia" value={record.source} onChange={e=>update({...record,source:e.target.value})}/>}
-                  </div>;
-                })}
-              </fieldset>
               </div>
               <div className="px-6 py-4 border-t border-slate-200 bg-slate-50 flex justify-end gap-2">
                 <button
@@ -1845,7 +1800,6 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   type="button"
                   onClick={() => {
                     if (!editingSubject.name.trim()) return;
-                    if(Object.values(editingSubject.attendanceByKind??{}).some(r=>!r.source.trim()||(r.status!=='unknown'&&(!Number.isSafeInteger(r.count)||r.count<0)))) {window.alert('Revise el número de estudiantes y la referencia de procedencia de la matrícula.');return;}
                     onUpsertSubject({
                       ...editingSubject,
                       name: editingSubject.name.trim(),
@@ -1890,7 +1844,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 shortName: '',
                 building: 'Aulario del Obelisco',
                 type: 'ordinaria',
-                capacity: 60,
+                capacity: 0,
               })
             }
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] whitespace-nowrap"
@@ -1923,7 +1877,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                       <td className="px-4 py-3 text-slate-600">{rm.building}</td>
                       <td className="px-4 py-3 text-slate-700">{ROOM_TYPE_LABELS[rm.type]}</td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
-                        {rm.capacity}
+                        {rm.capacity || 'Sin registrar'}
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-slate-700">
                         {s1Hours} h / {s2Hours} h
@@ -2021,16 +1975,17 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   </div>
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
-                      Capacidad
+                      Capacidad en plazas (opcional)
                     </label>
                     <input
                       aria-label="Capacidad"
                       type="number"
-                      min={10}
-                      max={300}
-                      value={editingRoom.capacity}
+                      min={0}
+                      max={1000}
+                      placeholder="Sin registrar"
+                      value={editingRoom.capacity || ''}
                       onChange={(e) =>
-                        setEditingRoom({ ...editingRoom, capacity: Number(e.target.value) || 40 })
+                        setEditingRoom({ ...editingRoom, capacity: Math.max(0, Math.trunc(Number(e.target.value))) || 0 })
                       }
                       className="w-full px-3 py-2 text-xs font-mono border border-slate-300 rounded-lg"
                     />

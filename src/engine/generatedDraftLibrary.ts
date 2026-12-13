@@ -5,7 +5,6 @@ import {validateState} from './stateValidation';
 import {validateGenerationTransition,validateScheduleIndependently} from './independentValidator';
 import {academicTransitionErrors} from './academicTransition';
 import {prepareRelocation,relocationCanApply,type Destination} from './sessionRelocation';
-import {resolveAttendance,resolvePhysicalAttendance} from './attendance';
 import {resolveTeachingRange} from './academicCalendar';
 import {projectGeneratedDraft} from './standaloneGeneration';
 const kinds:SessionKind[]=['normal','gran_grupo','desdoblado'];
@@ -17,7 +16,7 @@ export type DraftInput={options:GenerationOptions;reservations:Reservation[];ses
 // Derive the same documented primary/continuation convention as the existing solver,
 // never trust a contract or report supplied by a recovered file.
 export function draftContract(before:AppState,o:GenerationOptions){
- if(!['S1','S2'].includes(o.semesterId)||!['course','degree','faculty'].includes(o.scope)||o.respectLocked!==true||o.syncLinkedGroups!==true||o.enforceProfessorMaxHours!==true||typeof o.enforceRoomCapacity!=='boolean'||!Number.isSafeInteger(o.seed)||o.seed!<1||o.seed!>2147483640||!Number.isInteger(o.multiStartRuns)||o.multiStartRuns!<1||o.multiStartRuns!>5)throw Error('Configuración de generación inválida.');
+ if(!['S1','S2'].includes(o.semesterId)||!['course','degree','faculty'].includes(o.scope)||o.respectLocked!==true||o.syncLinkedGroups!==true||o.enforceProfessorMaxHours!==true||!Number.isSafeInteger(o.seed)||o.seed!<1||o.seed!>2147483640||!Number.isInteger(o.multiStartRuns)||o.multiStartRuns!<1||o.multiStartRuns!>5)throw Error('Configuración de generación inválida.');
  const sem=o.semesterId,baseScope=(x:{semesterId:string;degreeId:string;courseId:string})=>x.semesterId===sem&&(o.scope==='faculty'||(o.scope==='degree'?x.degreeId===o.degreeId:x.courseId===o.courseId));
  if(!before.subjects.some(s=>baseScope(s)&&before.courses.find(c=>c.id===s.courseId)?.semesters[sem].enabled))throw Error('Ámbito sin ofertas habilitadas.');
  const links=new Set([...before.subjects,...before.sessions].filter(x=>baseScope(x)&&x.sharedOfferKey).map(x=>x.sharedOfferKey));
@@ -47,7 +46,7 @@ export function inspectGeneratedDraft(before:AppState,input:DraftInput){
  const transition=validateGenerationTransition(before,sessions,o,c);
  const unexpected=transition.violations.filter(x=>!['MISSING_KIND','BASELINE_SHARED_LINK_LOSS'].includes(x.code));if(unexpected.length)throw Error('Conservación de propuesta: '+unexpected.slice(0,4).map(x=>x.code+' '+x.detail).join(' · '));
  const r0=validateReservations(before,sem,r,[]),r1=validateReservations(candidate,sem,r,[]);if(r0.length||r1.length)throw Error('Reserva incompatible: '+[...r0,...r1].slice(0,3).join(' · '));
- const prev=new Set(findingKeys(before,sem).map(x=>x.key)),findings=findingKeys(candidate,sem);const newHard=findings.filter(x=>!prev.has(x.key)&&!(o.enforceRoomCapacity===false&&['CAPACITY_ESTIMATE','CAPACITY_VERIFIED'].includes(x.v.code))&&x.v.code!=='PERIOD_DOCUMENTED_COUNT');
+ const prev=new Set(findingKeys(before,sem).map(x=>x.key)),findings=findingKeys(candidate,sem);const newHard=findings.filter(x=>!prev.has(x.key)&&x.v.code!=='PERIOD_DOCUMENTED_COUNT');
  if(newHard.length)throw Error('Nuevo hallazgo académico: '+newHard.slice(0,4).map(x=>x.v.code+' '+x.v.detail).join(' · '));
  const pending=before.subjects.filter(s=>c.inScope(s)&&before.courses.find(g=>g.id===s.courseId)?.semesters[sem].enabled).flatMap(sub=>{const periodId=c.primaryPeriods.get(sub.id);const required=sub.hasDesdoble?{normal:0,gran_grupo:sub.granGrupoSessions??1,desdoblado:sub.desdobladoSessions??2}:{normal:Math.max(1,sub.sessionsPerWeek),gran_grupo:0,desdoblado:0};return kinds.flatMap(kind=>{const actual=sessions.filter(s=>s.subjectId===sub.id&&s.semesterId===sem&&(s.periodId||undefined)===(periodId||undefined)&&s.kind===kind).length;return actual<required[kind]?[{subjectId:sub.id,periodId,kind,missing:required[kind]-actual,shared:!!sub.sharedOfferKey}]:[];});});
  return {candidate,transition,pending,findings:findings.map(x=>x.v),protectedIds:[...c.preservedIds]};
@@ -63,7 +62,7 @@ export function moveGeneratedDraft(before:AppState,input:DraftInput,id:string,to
 export function addGeneratedBlock(before:AppState,input:DraftInput,subjectId:string,kind:SessionKind,to:Destination){
  const audit=inspectGeneratedDraft(before,input),row=audit.pending.find(p=>p.subjectId===subjectId&&p.kind===kind);if(!row)throw Error('No existe bloque pendiente de ese tipo.');if(row.shared)return addSharedGeneratedBlock(before,input,subjectId,kind,to);
  const sub=before.subjects.find(s=>s.id===subjectId)!,c=before.courses.find(s=>s.id===sub.courseId)!,sem=input.options.semesterId,g=c.semesters[sem],p=g.weekPeriods?.find(p=>p.id===row.periodId),room=before.rooms.find(r=>r.id===to.roomId),slot=before.config.timeSlots.find(s=>s.id===to.slotId);
- const a=resolveAttendance(c,kind,sub);if(!room||!slot||a.status==='unknown'||a.count===null||a.count>room.capacity)throw Error('Aula, franja o aforo no compatibles.');
+ if(!room||!slot)throw Error('Aula o franja no compatibles.');
  if(!before.config.activeDays.includes(to.day)||!(p?.days??g.days).includes(to.day)||!(p?.slotIds??g.slotIds??before.config.timeSlots.map(t=>t.id)).includes(to.slotId))throw Error('Día o franja no autorizados.');
  if(room.type!==sub.requiredRoomType&&room.id!==sub.preferredRoomId&&!(kind==='desdoblado'&&room.id===sub.desdobladoRoomId)||kind==='desdoblado'&&sub.desdobladoRoomId&&room.id!==sub.desdobladoRoomId)throw Error('Tipo de aula incompatible.');
  const parallel=(g.parallelRoomIds?.length??0)>1;if(parallel&&!g.parallelRoomIds!.includes(room.id))throw Error('Columna paralela incompatible.');
@@ -89,8 +88,6 @@ export function addSharedGeneratedBlock(before:AppState,input:DraftInput,subject
  for(const m of members){const {subject:s,g,p}=m;if(!(p?.days??g.days).includes(to.day)||!(p?.slotIds??g.slotIds??before.config.timeSlots.map(t=>t.id)).includes(to.slotId))throw Error('Día o franja no autorizados para todos los grupos.');
  if((room.type!==s.requiredRoomType&&room.id!==s.preferredRoomId&&!(kind==='desdoblado'&&room.id===s.desdobladoRoomId))||(kind==='desdoblado'&&s.desdobladoRoomId&&room.id!==s.desdobladoRoomId))throw Error('Tipo de aula incompatible con algún grupo.');
  if((g.parallelRoomIds?.length??0)>1&&!g.parallelRoomIds!.includes(room.id))throw Error('Columna paralela incompatible.');}
- const [start,end]=members[0].range!;
- for(let w=start;w<=end;w++){const a=resolvePhysicalAttendance(before,sem,sub.sharedOfferKey,kind,w,members);if(a.unknown||a.count>room.capacity)throw Error('Aforo compartido desconocido o insuficiente.');}
  // Do not merge a new physical class into an existing host implicitly.
  if(input.sessions.some(s=>s.semesterId===sem&&s.sharedOfferKey===sub.sharedOfferKey&&s.kind===kind&&s.day===to.day&&s.slotId===to.slotId)){throw Error('Ya existe una clase vinculada en esa franja; requiere revisión del anfitrión.');}
  const ids=new Set(input.sessions.map(s=>s.id));let n=1;const rows:ScheduledSession[]=members.map(m=>{while(ids.has(`draft-add-${n}`))n++;const id=`draft-add-${n++}`;ids.add(id);return {id,subjectId:m.subject.id,degreeId:m.subject.degreeId,courseId:m.course.id,semesterId:sem,periodId:m.row!.periodId,kind,day:to.day,slotId:to.slotId,roomId:room.id,professorId:m.subject.professorId,sharedOfferKey:sub.sharedOfferKey,locked:false,...((m.g.parallelRoomIds?.length??0)>1?{parallelRoomId:room.id}:{})};});
@@ -103,7 +100,7 @@ export function* searchSharedGeneratedBlock(before:AppState,input:DraftInput,sub
  if(!Number.isInteger(budget)||budget<1||budget>24)throw Error('Presupuesto inválido.');
  const {members,sem,sub}=sharedPlan(before,input,subjectId,kind),[start,end]=members[0].range!;
  const days=before.config.activeDays.filter(d=>members.every(m=>(m.p?.days??m.g.days).includes(d))),slots=before.config.timeSlots.filter(t=>members.every(m=>(m.p?.slotIds??m.g.slotIds??before.config.timeSlots.map(x=>x.id)).includes(t.id)));
- const rooms=before.rooms.filter(r=>members.every(m=>(r.type===m.subject.requiredRoomType||r.id===m.subject.preferredRoomId||kind==='desdoblado'&&r.id===m.subject.desdobladoRoomId)&&(!(kind==='desdoblado'&&m.subject.desdobladoRoomId)||r.id===m.subject.desdobladoRoomId)&&((m.g.parallelRoomIds?.length??0)<=1||m.g.parallelRoomIds!.includes(r.id)))&&Array.from({length:end-start+1},(_,i)=>resolvePhysicalAttendance(before,sem,sub.sharedOfferKey,kind,start+i,members)).every(a=>!a.unknown&&a.count<=r.capacity)).sort((a,b)=>a.capacity-b.capacity);
+ const rooms=before.rooms.filter(r=>members.every(m=>(r.type===m.subject.requiredRoomType||r.id===m.subject.preferredRoomId||kind==='desdoblado'&&r.id===m.subject.desdobladoRoomId)&&(!(kind==='desdoblado'&&m.subject.desdobladoRoomId)||r.id===m.subject.desdobladoRoomId)&&((m.g.parallelRoomIds?.length??0)<=1||m.g.parallelRoomIds!.includes(r.id)))).sort((a,b)=>a.id.localeCompare(b.id));
  // Skip obviously occupied rooms before consuming expensive validation attempts.
  const timeMap=new Map(before.config.timeSlots.map(t=>[t.id,t]));const courseMap=new Map(before.courses.map(c=>[c.id,c]));
  const occupied=input.sessions.filter(s=>s.semesterId===sem).map(s=>({s,t:timeMap.get(s.slotId),range:resolveTeachingRange(courseMap.get(s.courseId),sem,s.periodId,before.config.semesters[sem].weeksLabel)}));
@@ -115,13 +112,12 @@ export function* searchSharedGeneratedBlock(before:AppState,input:DraftInput,sub
 export function* searchGeneratedBlock(before:AppState,input:DraftInput,subjectId:string,kind:SessionKind,budget=24):Generator<{tested:number;input?:DraftInput},void,unknown>{
  if(!Number.isInteger(budget)||budget<1||budget>24)throw Error('Presupuesto inválido.');
  const audit=inspectGeneratedDraft(before,input),row=audit.pending.find(p=>p.subjectId===subjectId&&p.kind===kind);if(!row)throw Error('Bloque pendiente no disponible.');if(row.shared){yield* searchSharedGeneratedBlock(before,input,subjectId,kind,budget);return;}
- const sub=before.subjects.find(x=>x.id===subjectId)!,course=before.courses.find(x=>x.id===sub.courseId)!,g=course.semesters[input.options.semesterId],p=g.weekPeriods?.find(p=>p.id===row.periodId),a=resolveAttendance(course,kind,sub);
- if(a.status==='unknown'||a.count===null)return;
- const rr=before.rooms.filter(x=>x.capacity>=a.count!&&(x.type===sub.requiredRoomType||x.id===sub.preferredRoomId||kind==='desdoblado'&&x.id===sub.desdobladoRoomId)&&(!(kind==='desdoblado'&&sub.desdobladoRoomId)||x.id===sub.desdobladoRoomId)&&((g.parallelRoomIds?.length??0)<=1||g.parallelRoomIds!.includes(x.id))).sort((a,b)=>Number(b.id===g.defaultRoomId)-Number(a.id===g.defaultRoomId)||b.capacity-a.capacity);
+ const sub=before.subjects.find(x=>x.id===subjectId)!,course=before.courses.find(x=>x.id===sub.courseId)!,g=course.semesters[input.options.semesterId],p=g.weekPeriods?.find(p=>p.id===row.periodId);
+ const rr=before.rooms.filter(x=>(x.type===sub.requiredRoomType||x.id===sub.preferredRoomId||kind==='desdoblado'&&x.id===sub.desdobladoRoomId)&&(!(kind==='desdoblado'&&sub.desdobladoRoomId)||x.id===sub.desdobladoRoomId)&&((g.parallelRoomIds?.length??0)<=1||g.parallelRoomIds!.includes(x.id))).sort((a,b)=>Number(b.id===g.defaultRoomId)-Number(a.id===g.defaultRoomId)||a.id.localeCompare(b.id));
  let tested=0;for(const day of p?.days??g.days)for(const slotId of p?.slotIds??g.slotIds??before.config.timeSlots.map(t=>t.id))for(const room of rr){if(tested>=budget)return;tested++;let result:DraftInput|undefined;try{result=addGeneratedBlock(before,input,subjectId,kind,{day,slotId,roomId:room.id});}catch{}yield {tested,input:result};if(result)return;}
 }
 export function projectLibraryDraft(before:AppState,input:DraftInput){
- const audit=inspectGeneratedDraft(before,input);if(!input.options.enforceRoomCapacity)throw Error('Una propuesta exploratoria no se aplica al horario ordinario.');
+ const audit=inspectGeneratedDraft(before,input);if(input.options.enforceProfessorMaxHours===false)throw Error('Una propuesta exploratoria no se aplica al horario ordinario.');
  if(audit.transition.violations.length)throw Error('La propuesta presenta pendientes o pérdidas de conservación.');
  const projected=projectGeneratedDraft(before,input.sessions,input.options.semesterId);if(!projected)throw Error('La topología no se puede proyectar sobre los identificadores del expediente.');
  const errors=academicTransitionErrors(before,projected,input.options.semesterId);if(errors.length)throw Error(errors.slice(0,4).join(' · '));

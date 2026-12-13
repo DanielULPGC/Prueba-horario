@@ -2,7 +2,6 @@ import type {AppState, ScheduledSession, SemesterId, DayId} from '../types/sched
 import {sessionTeachingRange,sessionInTeachingWeek} from './academicCalendar';
 import {physicalClass} from './sessionRelocation';
 import {validateScheduleIndependently} from './independentValidator';
-import {resolvePhysicalAttendance} from './attendance';
 import {validateState} from './stateValidation';
 export type Incident={id:string;semester:SemesterId;week:number;sessionId:string;kind:'cancel'|'replace'|'move'|'recover';reason:string;day?:DayId;slotId?:string;roomId?:string;teacherId?:string;recoveryWeek?:number};
 export type IncidentResult={rows:ScheduledSession[];cancelled:ScheduledSession[];errors:string[];warnings:string[];affected:string[]};
@@ -14,7 +13,7 @@ function findings(st:AppState,sem:SemesterId,week:number,rows:ScheduledSession[]
  return validateScheduleIndependently({...st,courses,sessions:rows},sem).violations.filter(v=>!periodCodes.has(v.code));
 }
 const findingKey=(v:{code:string;sessionIds:string[];detail:string})=>JSON.stringify([v.code,[...v.sessionIds].sort(),v.detail]);
-export function incidentAnchor(st:AppState,sem:SemesterId){return JSON.stringify([st.config,st.courses,st.rooms,st.subjects,st.professors,st.sharedAttendance??[],st.sessions.filter(s=>s.semesterId===sem).map(exact)]);}
+export function incidentAnchor(st:AppState,sem:SemesterId){return JSON.stringify([st.config,st.courses,st.rooms,st.subjects,st.professors,st.sessions.filter(s=>s.semesterId===sem).map(exact)]);}
 export function evaluateIncidents(st:AppState,sem:SemesterId,week:number,ledger:Incident[]):IncidentResult{
  const ordinary=st.sessions.filter(s=>s.semesterId===sem&&sessionInTeachingWeek(st,s,week));const result:IncidentResult={rows:ordinary,cancelled:[],errors:[],warnings:[],affected:[]};
  try{
@@ -36,7 +35,6 @@ export function evaluateIncidents(st:AppState,sem:SemesterId,week:number,ledger:
  if(replacement)n.id=`R21:${i.id}:${s.id}`;updates.set(n.id,n);operation.set(n.id,i.id);
  }
  const moved=[...updates.values()].filter(s=>family.some(f=>s.id===f.id||s.id===`R21:${i.id}:${f.id}`));
- if(i.kind!=='replace'){const a=resolvePhysicalAttendance(st,sem,source.sharedOfferKey,source.kind,week,family.map(s=>({course:st.courses.find(c=>c.id===s.courseId),subject:st.subjects.find(x=>x.id===s.subjectId)})));if(a.unknown||a.count>st.rooms.find(r=>r.id===i.roomId)!.capacity)throw Error('Aforo insuficiente o matrícula desconocida.');if(a.estimated)result.warnings.push('Aforo calculado con matrícula estimada.');}
  for(const n of moved){if(n.professorId){const t=st.professors.find(x=>x.id===n.professorId)!;if(!t.availability[`${n.day}__${n.slotId}`])result.warnings.push('Disponibilidad docente no declarada.');}else result.warnings.push('Sesión sin docente asignado.');}
  rows=rows.map(s=>updates.get(s.id)??s);if(replacement)rows.push(...moved);
  }

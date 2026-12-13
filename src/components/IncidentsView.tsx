@@ -62,7 +62,7 @@ export function IncidentsView({state,semester,onSemester,weekly,initialCourseId,
      {kind==='recover'&&<Field label="Semana de recuperación"><select className={field} value={recoveryWeek} onChange={e=>setRecoveryWeek(Number(e.target.value))}>{weekOptions(state,semester)}</select></Field>}
      <Field label="Nuevo día"><select className={field} value={day} onChange={e=>setDay(e.target.value as DayId)}>{state.config.activeDays.map(d=><option key={d} value={d}>{DAY_LABELS[d]}</option>)}</select></Field>
      <Field label="Nueva franja"><select className={field} value={slotId} onChange={e=>setSlotId(e.target.value)}>{state.config.timeSlots.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></Field>
-     <Field label="Nueva aula"><select className={field} value={roomId||source?.roomId||''} onChange={e=>setRoomId(e.target.value)}>{state.rooms.map(r=><option key={r.id} value={r.id}>{r.name} · {r.capacity} plazas</option>)}</select></Field>
+     <Field label="Nueva aula"><select className={field} value={roomId||source?.roomId||''} onChange={e=>setRoomId(e.target.value)}>{state.rooms.map(r=><option key={r.id} value={r.id}>{r.name}{r.capacity ? ` · ${r.capacity} plazas` : ''}</option>)}</select></Field>
     </>}
    </div>
    <div className="flex flex-wrap gap-2">

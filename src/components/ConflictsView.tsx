@@ -202,7 +202,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
     const activeProfs = profStats.filter((p) => p.hours > 0);
     const avgProfHours =
       activeProfs.length > 0
-        ? (activeProfs.reduce((acc, p) => acc + p.hours, 0) / activeProfs.length).toFixed(1)
+        ? (activeProfs.reduce((acc, p) => acc + p.hours, 0) / activeProfs.length).toLocaleString('es-ES',{minimumFractionDigits:1,maximumFractionDigits:1})
         : '0.0';
 
     const metrics = computeScheduleMetrics(state, analyticsSemester);
@@ -382,7 +382,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                 <span className="font-mono tabular-nums font-semibold text-slate-700">
                   {facultyAnalytics.totalPhysicalBlocks}
                 </span>{' '}
-                bloques físicos semanales
+                clases semanales en aula
               </p>
             </div>
             <div className="text-right text-[11px] text-slate-500">
@@ -391,7 +391,7 @@ export const ConflictsView: React.FC<ConflictsViewProps> = ({
                 {facultyAnalytics.metrics.morningStudentGaps ?? facultyAnalytics.metrics.studentGaps}/
                 {facultyAnalytics.metrics.afternoonStudentGaps ?? 0}
               </strong>{' '}
-              · Cambios edif.:{' '}
+              · Cambios de edificio:{' '}
               <strong className="font-mono tabular-nums text-slate-800">
                 {facultyAnalytics.metrics.studentBuildingSwitches}
               </strong>

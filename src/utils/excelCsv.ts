@@ -218,7 +218,7 @@ export function buildFullExcelWorkbook(state: AppState) {
       strCell(r.name),
       strCell(r.building),
       strCell(ROOM_TYPE_LABELS[r.type]),
-      numCell(r.capacity),
+      r.capacity ? numCell(r.capacity) : strCell(''),
     ]),
   ];
 
@@ -514,7 +514,7 @@ export function parseSpreadsheetSheets(fileName:string,sheets:{sheet:string;data
     const n=required(get(r,'nombre','aula','room','espacio'),'nombre de aula');const old=room(n);const id=get(r,'id');if(id&&old?.id!==id&&state.rooms.some(x=>x.id===id))fail('ID de aula contradictorio');
     once('aula:'+normalizeStr(n));const cap=get(r,'capacidad','aforo','capacity'),building=get(r,'edificio','building','centro'),rt=get(r,'tipo','type');
     if(old){if(id&&id!==old.id||cap&&number(cap,'capacidad')!==old.capacity||building&&building!==old.building||rt&&type(rt)!==old.type)fail(`Modificación de aula no admitida por importación: ${n}`);continue;}
-    rooms.push({id:id||newId('room',rooms.length),name:n,shortName:n,building:required(building,'edificio'),capacity:number(cap,'capacidad'),type:type(rt)});
+    rooms.push({id:id||newId('room',rooms.length),name:n,shortName:n,building:required(building,'edificio'),capacity:cap?number(cap,'capacidad'):0,type:type(rt)});
   }
   for(const r of rows('professors')){
     const n=required(get(r,'nombre','docente','profesor','profesora','teacher'),'nombre de docente');const old=prof(n),id=get(r,'id');once('docente:'+normalizeStr(n));const dept=get(r,'departamento','area','department'),hours=get(r,'horasmax','maxhoras','horas');
@@ -711,13 +711,6 @@ function parsePracticumExcludedWeeks(notes: Array<string | undefined>): number[]
     }
   }
   return Array.from(excluded).sort((a, b) => a - b);
-}
-
-function parseIsoUtcDate(iso: string): Date | null {
-  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(iso.trim());
-  if (!m) return null;
-  const date=new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
-  return date.toISOString().slice(0,10)===iso.trim()?date:null;
 }
 
 function firstWeekdayOnOrAfter(startDate: Date, targetJsDay: number): Date {
@@ -931,7 +924,7 @@ export function buildAuditExcelWorkbook(state:AppState,semesterId:SemesterId) {
   const summarySheet: Row[] = [
     makeHeaderRow(['Indicador_CB_CTT', 'Valor']),
     [strCell('Estado documental'),strCell(publication.label)],[strCell('Controles'),strCell(publication.status)],[strCell('Detalle'),strCell(publication.reason)],
-    [strCell('Incumplimientos independientes'),numCell(independent.violations.length)],
+    [strCell('Incidencias'),numCell(independent.violations.length)],
     ...publication.details.flatMap(d=>[
       [strCell('Ofertas sin requisito de periodo vigente'),numCell(d.missingOffers)],
       [strCell('Combinaciones de oferta/periodo observadas sin requisito'),numCell(d.observedWithoutRequirements)],
@@ -951,7 +944,7 @@ export function buildAuditExcelWorkbook(state:AppState,semesterId:SemesterId) {
     [strCell('Docentes totales'), numCell(state.professors.length)],
     [strCell('Bloques físicos semanales'), numCell(deduplicateSharedSessions(semSessions).length)],
     [strCell('Errores críticos (solapamientos / restricciones duras)'), numCell(errors.length)],
-    [strCell('Avisos (aforo, sobrecarga, pendientes)'), numCell(warnings.length)],
+    [strCell('Avisos (sobrecarga, pendientes)'), numCell(warnings.length)],
     [strCell('Huecos alumnado (Mañana, métrica heredada)'), numCell(metrics.morningStudentGaps ?? metrics.studentGaps)],
     [strCell('Huecos alumnado (Tarde, métrica heredada)'), numCell(metrics.afternoonStudentGaps ?? 0)],
     [strCell('Cambios edificio alumnado (Obelisco <-> FCEDU)'), numCell(metrics.studentBuildingSwitches)],
@@ -1004,7 +997,7 @@ export function buildAuditExcelWorkbook(state:AppState,semesterId:SemesterId) {
         strCell(r.name),
         strCell(r.building),
         strCell(ROOM_TYPE_LABELS[r.type]),
-        numCell(r.capacity),
+        r.capacity ? numCell(r.capacity) : strCell(''),
         numCell(hrs),
         numCell(pct),
       ]),
@@ -1145,8 +1138,8 @@ export function exportAuditReportHtml(state: AppState, semesterId: SemesterId): 
     <div class="kpi"><div class="kpi-label">Penalización CB-CTT</div><div class="kpi-val">${metrics.objectivePenalty}</div></div>
   </div>
 
-  <p><strong>BORRADOR — SIN APROBACIÓN INSTITUCIONAL.</strong> ${esc(publication.status)}: ${esc(publication.reason)}. Control independiente: ${independent.violations.length} incumplimientos; ${independent.unassignedProfessorSessions} sesiones sin docente, ${independent.estimatedAttendanceSessions} con matrícula estimada, ${independent.unknownAttendanceSessions} desconocida y ${independent.observedPeriodGroupsWithoutRequirement??0} grupos de periodo sin requisito documentado.</p>
-  ${independent.violations.length?`<details open><summary>Incumplimientos independientes</summary><ul>${independent.violations.map(v=>`<li>${esc(v.code)}: ${esc(v.detail)}</li>`).join('')}</ul></details>`:''}
+  <p><strong>BORRADOR — SIN APROBACIÓN INSTITUCIONAL.</strong> ${esc(publication.reason)} Incidencias: ${independent.violations.length}; clases sin docente asignado: ${independent.unassignedProfessorSessions}.</p>
+  ${independent.violations.length?`<details open><summary>Incidencias</summary><ul>${independent.violations.map(v=>`<li>${esc(v.code)}: ${esc(v.detail)}</li>`).join('')}</ul></details>`:''}
   ${publication.details.map(d=>`<h2>Calidad semanal y cobertura documental (R07)</h2><p>Ocupación física teórica: ${esc(d.roomOccupiedMinutes)} minutos acumulados; registros lógicos: ${esc(d.logicalSessionMinutes)} minutos. Turnos evaluados: ${esc(d.assessedGroupShifts)}; excluidos: ${esc(d.excludedGroupShifts)}. Huecos del subconjunto evaluable: ${esc(d.gapMinutes)} minutos. Cambios de edificio del subconjunto: ${esc(d.buildingSwitches)}. Ofertas sin requisito de periodo vigente: ${esc(d.missingOffers)}; combinaciones observadas sin requisito: ${esc(d.observedWithoutRequirements)}. No descuenta festivos ni acredita asistencia real.</p>`).join('')}
   <h2>1. Resumen de calidad y restricciones (métricas heredadas)</h2>
   <table>
@@ -1179,7 +1172,7 @@ export function exportAuditReportHtml(state: AppState, semesterId: SemesterId): 
       ${topRooms
         .map(
           ({ r, hrs, pct }) =>
-            `<tr><td>${esc(r.name)}</td><td>${esc(r.building)}</td><td>${esc(ROOM_TYPE_LABELS[r.type])}</td><td class="num">${esc(r.capacity)}</td><td class="num">${hrs} h</td><td class="num">${pct}%</td></tr>`
+            `<tr><td>${esc(r.name)}</td><td>${esc(r.building)}</td><td>${esc(ROOM_TYPE_LABELS[r.type])}</td><td class="num">${esc(r.capacity||'')}</td><td class="num">${hrs} h</td><td class="num">${pct}%</td></tr>`
         )
         .join('')}
     </tbody>

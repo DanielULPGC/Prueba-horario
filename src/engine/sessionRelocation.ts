@@ -3,10 +3,9 @@ import type {AppState, DayId, ScheduledSession} from '../types/schedule';
 import {validateState} from './stateValidation';
 import {validateScheduleIndependently} from './independentValidator';
 import {detectConflicts} from './conflictDetector';
-import {resolvePhysicalAttendance} from './attendance';
 
 export type Destination={day:DayId;slotId:string;roomId:string};
-export type Relocation={base:AppState; destination:Destination; ids:string[]; sessions:ScheduledSession[]; reasons:string[]; attendance:number|null; estimated:boolean};
+export type Relocation={base:AppState; destination:Destination; ids:string[]; sessions:ScheduledSession[]; reasons:string[]};
 const duration=(t:{startHour:number;endHour:number})=>Math.round((t.endHour-t.startHour)*60);
 function weeks(state:AppState,s:ScheduledSession):[number,number] {const r=sessionTeachingRange(state,s);if(!r)throw Error('Periodo lectivo no identificable.');return r;}
 const overlap=(a:[number,number],b:[number,number])=>a[0]<=b[1]&&b[0]<=a[1];
@@ -24,11 +23,11 @@ export function physicalClass(state:AppState,id:string):ScheduledSession[]{
 }
 function checks(state:AppState,semester:ScheduledSession['semesterId']){
  const v=validateScheduleIndependently(state,semester).violations.map(x=>({code:x.code,ids:x.sessionIds,detail:x.detail}));
- const d=detectConflicts(state,semester).filter(x=>x.severity==='error'||x.type==='room_capacity_exceeded'||x.type==='professor_overload').map(x=>({code:x.type,ids:x.sessionIds,detail:x.detail}));return [...v,...d];
+ const d=detectConflicts(state,semester).filter(x=>x.severity==='error'||x.type==='professor_overload').map(x=>({code:x.type,ids:x.sessionIds,detail:x.detail}));return [...v,...d];
 }
 const key=(x:{code:string;ids:string[];detail:string})=>JSON.stringify([x.code,[...x.ids].sort(),x.detail]);
 export function prepareRelocation(state:AppState,id:string,destination:Destination,swapId?:string):Relocation{
- const result:Relocation={base:state,destination,ids:[],sessions:state.sessions,reasons:[],attendance:null,estimated:false};
+ const result:Relocation={base:state,destination,ids:[],sessions:state.sessions,reasons:[]};
  try{
  const valid=validateState(state);if(!valid.valid)throw Error(valid.error);
  const source=physicalClass(state,id),anchor=source[0],target=swapId?physicalClass(state,swapId):[];
@@ -51,13 +50,6 @@ export function prepareRelocation(state:AppState,id:string,destination:Destinati
  const parallel=(sem.parallelRoomIds?.length??0)>1;if(parallel&&!sem.parallelRoomIds!.includes(room.id))throw Error('Aula fuera de las columnas paralelas del grupo.');
  updated.set(row.id,{...row,day:m.to.day,slotId:slot.id,roomId:room.id,parallelRoomId:parallel?room.id:row.parallelRoomId});
  }
- for(let w=1;w<=15;w++){
- const active=m.rows.filter(s=>{const [a,b]=weeks(state,s);return a<=w&&w<=b;});if(!active.length)continue;
- const a=resolvePhysicalAttendance(state,anchor.semesterId,active[0].sharedOfferKey,active[0].kind,w,active.map(s=>({course:state.courses.find(c=>c.id===s.courseId),subject:state.subjects.find(x=>x.id===s.subjectId)})));
- if(m.rows===source){result.attendance=Math.max(result.attendance??0,a.count);result.estimated ||= a.estimated;}
- if(a.unknown)throw Error('Matrícula desconocida en la clase.');
- if(a.count>room.capacity)throw Error(`Aforo insuficiente: ${a.count} estudiantes para ${room.capacity} plazas (semana ${w}).`);
- }
  }
  const sessions=state.sessions.map(s=>updated.get(s.id)??s);const candidate={...state,sessions};
  for(const m of moves)for(const row of m.rows){const moved=updated.get(row.id)!;if(!moved.sharedOfferKey)continue;
@@ -75,7 +67,7 @@ export function relocationCanApply(p:Relocation,current:AppState){return p.base=
 export function suggestRelocations(state:AppState,id:string,limit=8,budget=60){
  const s=state.sessions.find(x=>x.id===id);if(!s)return {options:[],tested:0,truncated:false};
  const slots=state.config.timeSlots.filter(t=>duration(t)===duration(state.config.timeSlots.find(x=>x.id===s.slotId)!));
- const rooms=[...state.rooms].sort((a,b)=>Number(b.id===s.roomId)-Number(a.id===s.roomId)||b.capacity-a.capacity);
+ const rooms=[...state.rooms].sort((a,b)=>Number(b.id===s.roomId)-Number(a.id===s.roomId)||a.id.localeCompare(b.id));
  const candidates=state.config.activeDays.flatMap(day=>slots.flatMap(t=>rooms.map(r=>({day,slotId:t.id,roomId:r.id})))).filter(x=>x.day!==s.day||x.slotId!==s.slotId||x.roomId!==s.roomId);
  const rank=(x:Destination)=>x.day===s.day&&x.slotId===s.slotId?0:x.roomId===s.roomId?1:2;candidates.sort((a,b)=>rank(a)-rank(b));
  const options:Relocation[]=[];let tested=0;

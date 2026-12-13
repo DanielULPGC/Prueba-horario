@@ -1,6 +1,5 @@
 import type {AppState, ScheduledSession, SessionKind, SemesterId} from '../types/schedule';
 import {validateState} from './stateValidation';
-import {resolveAttendance} from './attendance';
 import {validateScheduleIndependently} from './independentValidator';
 import {detectConflicts} from './conflictDetector';
 
@@ -48,12 +47,10 @@ export function completeDocumentedPeriods(state:AppState,subjectId:string):Perio
   const nextId=()=>{let id:string;do{id=`period-r06-${++serial}`;}while(existingIds.has(id));existingIds.add(id);return id;};
   for(const row of rows.filter(r=>(r.missing??0)>0)){
     const p=sem.weekPeriods!.find(p=>p.id===row.periodId)!;
-    const a=resolveAttendance(course,row.kind,sub);
-    if(a.count===null||a.status==='unknown')return stop(`Matrícula no evaluable: ${row.kind}`);
     const parallel=(sem.parallelRoomIds?.length??0)>1;
     // Use stricter intersection of declared room type, subgroup room and parallel columns.
     const forced=row.kind==='desdoblado'?sub.desdobladoRoomId:undefined;
-    const rooms=state.rooms.filter(r=>r.type===sub.requiredRoomType&&r.capacity>=a.count!&&(!forced||r.id===forced)&&(!parallel||sem.parallelRoomIds!.includes(r.id)));
+    const rooms=state.rooms.filter(r=>r.type===sub.requiredRoomType&&(!forced||r.id===forced)&&(!parallel||sem.parallelRoomIds!.includes(r.id)));
     if(!rooms.length)return stop(`Sin aula compatible para ${row.periodId}/${row.kind}`,'NO_SOLUTION_IN_SCOPE');
     rooms.sort((a,b)=>Number(b.id===sem.defaultRoomId)-Number(a.id===sem.defaultRoomId)||a.id.localeCompare(b.id));
     const domain:ScheduledSession[]=[];

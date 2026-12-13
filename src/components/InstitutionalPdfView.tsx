@@ -165,7 +165,13 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
   const independentErrors=independentReports.reduce((n,r)=>n+r.violations.length,0);
   const entityErrors=useMemo(()=>pdfMode==='degree'?0:detectConflicts(state,entitySemester).filter(c=>c.severity==='error').length,[state,pdfMode,entitySemester]);
   const publication=useMemo(()=>assessPublication(state,pdfMode!=='degree'?[entitySemester]:scope==='full'?['S1','S2']:[scope]),[state,scope,pdfMode,entitySemester]);
-  const printBlocked=!publication.canDistributeSchedule || independentErrors>0 || (pdfMode==='degree'?degreeErrors.length>0:entityErrors>0);
+  const printBlocked=!publication.canDistributeSchedule;
+  const issueCount=Math.max(independentErrors, pdfMode==='degree'?degreeErrors.length:entityErrors);
+  const printDocument=()=>{
+    if(printBlocked)return;
+    if(issueCount>0&&!window.confirm(`El horario tiene ${issueCount} ${issueCount===1?'incidencia':'incidencias'} sin resolver. ¿Imprimirlo igualmente como borrador?`))return;
+    window.print();
+  };
 
   const pagesToRender: { course: CourseGroup; semesterId: SemesterId }[] = [];
   if (scope === 'full' || scope === 'S1') {
@@ -440,7 +446,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
           <button
             type="button"
             disabled={printBlocked}
-            onClick={() => { if(!printBlocked) window.print(); }}
+            onClick={printDocument}
             className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] transition-colors whitespace-nowrap"
           >
             <Printer className="w-4 h-4" />
@@ -643,10 +649,10 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
         </div>
       )}
 
-      <div className="border border-slate-400 rounded-lg p-3 text-xs text-slate-800">
+      <div className="border border-slate-400 rounded-lg p-3 text-xs text-slate-800 print:border-0 print:p-0">
         <p className="font-bold">BORRADOR DE TRABAJO — SIN APROBACIÓN INSTITUCIONAL</p>
-        <p>{printBlocked?'Impresión desde el gestor bloqueada. ':''}{publication.reason}</p>
-        {independentReports.map(r=><p key={r.semester}>{r.semester} (Facultad): {r.violations.length} incumplimientos independientes; {r.unassignedProfessorSessions} sesiones sin docente; {r.estimatedAttendanceSessions} con matrícula estimada; {r.unknownAttendanceSessions} desconocida; {r.observedPeriodGroupsWithoutRequirement??0} grupos de periodo sin requisito.</p>)}
+        <p className="print:hidden">{publication.reason}</p>
+        {independentReports.map(r=><p key={r.semester} className="print:hidden">{r.semester==='S1'?'1.er semestre':'2.º semestre'} (toda la Facultad): {r.violations.length} incidencias; {r.unassignedProfessorSessions} clases sin docente asignado.</p>)}
       </div>
       {/* Printable Institutional Pages */}
       {pdfMode === 'degree' && (
@@ -1027,8 +1033,7 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                           {room.name}
                         </div>
                         <div className="text-xs font-semibold text-slate-800 mt-1">
-                          {room.building} · {ROOM_TYPE_LABELS[room.type]} · Capacidad{' '}
-                          <span className="font-mono tabular-nums">{room.capacity}</span> plazas
+                          {room.building} · {ROOM_TYPE_LABELS[room.type]}{room.capacity ? ` · ${room.capacity} plazas` : ''}
                         </div>
                       </div>
                       <div className="text-right">

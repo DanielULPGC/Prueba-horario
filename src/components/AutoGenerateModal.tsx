@@ -28,7 +28,6 @@ interface AutoGenerateModalProps {
   lastReport: GenerationReport | null;
   draft: GenerationDraft | null;
   onApplyDraft: () => void;
-  onNavigate: (section: 'subjects'|'rooms'|'data'|'degrees')=>void;
   isRunning?: boolean;
   progress?: SolverProgress | null;
   canUndo: boolean;
@@ -52,8 +51,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   degreeId,
   courseId,
   lastReport,
-  draft, onApplyDraft, onNavigate,
-  reservationCounts,
+  draft, onApplyDraft, reservationCounts,
   isRunning = false,
   progress = null,
   canUndo,
@@ -70,7 +68,6 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
   const [preferDefaultRoom, setPreferDefaultRoom] = useState(true);
   const [respectProfessorPreferences, setRespectProfessorPreferences] = useState(true);
   const [minimizeBuildingSwitches, setMinimizeBuildingSwitches] = useState(true);
-  const [enforceRoomCapacity, setEnforceRoomCapacity] = useState(true);
   const [enforceProfessorMaxHours, setEnforceProfessorMaxHours] = useState(true);
   const [optimizeLocalSearch, setOptimizeLocalSearch] = useState(true);
   const [syncLinkedGroups, setSyncLinkedGroups] = useState(true);
@@ -95,7 +92,6 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
       preferDefaultRoom,
       respectProfessorPreferences,
       minimizeBuildingSwitches,
-      enforceRoomCapacity,
       enforceProfessorMaxHours,
       optimizeLocalSearch,
       syncLinkedGroups,
@@ -197,13 +193,6 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
             </div>
           </div>
 
-          <div className="border border-slate-200 rounded-xl p-3 space-y-2">
-            <h3 className="text-xs font-bold text-slate-900">Modo de planificación</h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
-              <button type="button" disabled={isRunning} aria-pressed={enforceRoomCapacity} onClick={()=>{setEnforceRoomCapacity(true);setEnforceProfessorMaxHours(true);}} className={`p-3 text-left rounded-lg border text-xs ${enforceRoomCapacity?'border-[#005A8C] bg-[#005A8C]/5':'border-slate-200'}`}><strong>Horario con restricciones</strong><span className="block mt-1 text-slate-600">Exige aforo durante la búsqueda. Solo se puede aplicar si supera todos los controles.</span></button>
-              <button type="button" disabled={isRunning} aria-pressed={!enforceRoomCapacity} onClick={()=>{setEnforceRoomCapacity(false);setEnforceProfessorMaxHours(true);}} className={`p-3 text-left rounded-lg border text-xs ${!enforceRoomCapacity?'border-amber-500 bg-amber-50':'border-slate-200'}`}><strong>Explorar distribución</strong><span className="block mt-1 text-slate-600">Busca sin limitar el aforo; muestra después los incumplimientos. Solo borrador.</span></button>
-            </div>
-          </div>
           {reservationCounts[targetSemester] > 0 && (
             <p className="text-xs text-slate-700">
               Reservas anotadas en este semestre: {reservationCounts[targetSemester]}. El generador no coloca clases encima de ellas.
@@ -248,7 +237,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
               Criterios de planificación
             </p>
             <p className="text-[11px] text-slate-500">
-              Se comprueban solapamientos, disponibilidad, clases compartidas y cobertura. Si desactivas el aforo o la carga máxima, la propuesta será solo exploratoria y no se podrá aplicar.
+              Se comprueban solapamientos, disponibilidad, clases compartidas y cobertura. Si desactivas la carga máxima, la propuesta será solo exploratoria y no se podrá aplicar.
             </p>
 
             {[
@@ -347,7 +336,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
             </div>
           )}
 
-          {!isRunning && draft && <GenerationDraftPanel draft={draft} current={state} onApply={onApplyDraft} onNavigate={onNavigate}/> }
+          {!isRunning && draft && <GenerationDraftPanel draft={draft} current={state} onApply={onApplyDraft}/> }
 
           {!isRunning && lastReport && (
             <details
@@ -448,7 +437,7 @@ export const AutoGenerateModal: React.FC<AutoGenerateModalProps> = ({
 
               {lastReport.independentValidation && (
                 <div className="text-[11px] text-slate-700 border-t pt-2">
-                  Control independiente: {lastReport.independentValidation.violations.length} hallazgos; {lastReport.independentValidation.unassignedProfessorSessions} sesiones sin docente; {lastReport.independentValidation.unknownAttendanceSessions} sin datos de matrícula; {lastReport.independentValidation.estimatedAttendanceSessions} con estimaciones; {lastReport.independentValidation.verifiedAttendanceSessions} con matrícula declarada verificada.
+                  Comprobación: {lastReport.independentValidation.violations.length} incidencias; {lastReport.independentValidation.unassignedProfessorSessions} sesiones sin docente.
                   Periodos con requisitos declarados: {lastReport.independentValidation.documentedPeriodGroupsChecked ?? 0}; combinaciones oferta/periodo observadas sin requisito: {lastReport.independentValidation.observedPeriodGroupsWithoutRequirement ?? 0}. La referencia documental debe cotejarse; los datos desconocidos bloquean la aplicación.
                   {lastReport.independentValidation.violations.slice(0,10).map((v,i)=><div key={i}>{v.code}: {v.detail}</div>)}
                 </div>

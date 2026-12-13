@@ -22,7 +22,7 @@ export function ReservationsView({state,semester,onSemester,weekly,notify}:{stat
  const slotLabel=(id:string)=>state.config.timeSlots.find(t=>t.id===id)?.label??id;
  const shown=(calendar?.rooms??[]).filter(r=>(!building||r.room.building===building)&&(!type||r.room.type===type));
  const search=()=>{
-  const request:ReservationRequest={id:`res-${crypto.randomUUID()}`,semester,startWeek:start,endWeek:end,day,slotId,kind,title:title.trim(),attendees:kind==='maintenance'?0:attendees.trim()?Number(attendees):NaN};
+  const request:ReservationRequest={id:`res-${crypto.randomUUID()}`,semester,startWeek:start,endWeek:end,day,slotId,kind,title:title.trim(),attendees:kind==='maintenance'?0:attendees.trim()?Number(attendees):0};
   const result=searchReservationRooms(state,semester,request,reservations,incidents,{building,type:(type||undefined) as RoomType|undefined});
   setFound({basis,request,errors:result.errors,rooms:result.rooms});
  };
@@ -43,14 +43,14 @@ export function ReservationsView({state,semester,onSemester,weekly,notify}:{stat
     <Field label="Tipo"><select className={field} value={kind} onChange={e=>setKind(e.target.value as ReservationKind)}>{Object.entries(reservationLabels).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
     <Field label="Desde la semana"><select className={field} value={start} onChange={e=>{const w=Number(e.target.value);setStart(w);if(end<w)setEnd(w);}}>{weekOptions(state,semester)}</select></Field>
     <Field label="Hasta la semana"><select className={field} value={end} onChange={e=>setEnd(Number(e.target.value))}>{weekOptions(state,semester)}</select></Field>
-    <Field label="Asistentes"><input className={field} type="number" min="1" step="1" disabled={kind==='maintenance'} value={kind==='maintenance'?'':attendees} onChange={e=>setAttendees(e.target.value)}/></Field>
+    <Field label="Asistentes (opcional)"><input className={field} type="number" min="0" step="1" disabled={kind==='maintenance'} value={kind==='maintenance'?'':attendees} onChange={e=>setAttendees(e.target.value)}/></Field>
     <Field label="Día"><select className={field} value={day} onChange={e=>setDay(e.target.value as DayId)}>{state.config.activeDays.map(d=><option key={d} value={d}>{DAY_LABELS[d]}</option>)}</select></Field>
     <Field label="Franja"><select className={field} value={slotId} onChange={e=>setSlotId(e.target.value)}>{state.config.timeSlots.map(t=><option key={t.id} value={t.id}>{t.label}</option>)}</select></Field>
     <Field label="Edificio"><select className={field} value={building} onChange={e=>setBuilding(e.target.value)}><option value="">Todos</option>{[...new Set(state.rooms.map(r=>r.building))].sort().map(b=><option key={b}>{b}</option>)}</select></Field>
     <Field label="Tipo de espacio"><select className={field} value={type} onChange={e=>setType(e.target.value)}><option value="">Todos</option>{Object.entries(ROOM_TYPE_LABELS).map(([k,v])=><option key={k} value={k}>{v}</option>)}</select></Field>
    </div>
    <button type="button" className={primary} disabled={status==='stale'||weekly.blocked} onClick={search}>Buscar aulas disponibles</button>
-   <div aria-live="polite" className="space-y-2">{results&&(results.errors.length?<ul className="list-disc pl-5 text-xs text-red-700">{results.errors.map(e=><li key={e}>{e}</li>)}</ul>:<><p className="text-xs">{results.rooms.length} espacios sin incompatibilidad registrada en las semanas pedidas. Elige uno para reservarlo.</p><div className="flex flex-wrap gap-2">{results.rooms.map(r=><button key={r.id} type="button" className={button} onClick={()=>reserve(r.id)}>{r.name} · {r.building} · {r.capacity} plazas</button>)}</div></>)}</div>
+   <div aria-live="polite" className="space-y-2">{results&&(results.errors.length?<ul className="list-disc pl-5 text-xs text-red-700">{results.errors.map(e=><li key={e}>{e}</li>)}</ul>:<><p className="text-xs">{results.rooms.length} espacios sin incompatibilidad registrada en las semanas pedidas. Elige uno para reservarlo.</p><div className="flex flex-wrap gap-2">{results.rooms.map(r=><button key={r.id} type="button" className={button} onClick={()=>reserve(r.id)}>{r.name} · {r.building}{r.capacity ? ` · ${r.capacity} plazas` : ''}</button>)}</div></>)}</div>
   </section>
   <section className={card}>
    <h3 className="font-semibold">Ocupación de la semana {week}{weekLong(state,semester,week)&&` (${weekLong(state,semester,week)})`} · {DAY_LABELS[day]}</h3>
@@ -60,7 +60,7 @@ export function ReservationsView({state,semester,onSemester,weekly,notify}:{stat
   <section className={card}>
    <h3 className="font-semibold">Reservas anotadas en {semester} ({reservations.length})</h3>
    {!reservations.length&&<p className="text-xs text-slate-600">No hay reservas registradas.</p>}
-   {reservations.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs"><div><strong>{r.title} · {reservationLabels[r.kind]}</strong><p>{roomName(r.roomId)} · {DAY_LABELS[r.day]} {slotLabel(r.slotId)} · semanas {r.startWeek}–{r.endWeek}{weekShort(state,semester,r.startWeek)&&` (desde ${weekShort(state,semester,r.startWeek)} hasta ${weekShort(state,semester,r.endWeek)})`} · {r.attendees} asistentes</p></div><button type="button" className={button} disabled={weekly.blocked} onClick={()=>{if(ledger&&window.confirm(`¿Retirar la reserva «${r.title}»?`))weekly.setSemester(semester,{...ledger,reservations:reservations.filter(x=>x.id!==r.id)});}}>Retirar</button></div>)}
+   {reservations.map(r=><div key={r.id} className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-slate-50 p-2 text-xs"><div><strong>{r.title} · {reservationLabels[r.kind]}</strong><p>{roomName(r.roomId)} · {DAY_LABELS[r.day]} {slotLabel(r.slotId)} · semanas {r.startWeek}–{r.endWeek}{weekShort(state,semester,r.startWeek)&&` (desde ${weekShort(state,semester,r.startWeek)} hasta ${weekShort(state,semester,r.endWeek)})`} {r.attendees ? ` · ${r.attendees} asistentes` : ''}</p></div><button type="button" className={button} disabled={weekly.blocked} onClick={()=>{if(ledger&&window.confirm(`¿Retirar la reserva «${r.title}»?`))weekly.setSemester(semester,{...ledger,reservations:reservations.filter(x=>x.id!==r.id)});}}>Retirar</button></div>)}
   </section>
  </div>;
 }

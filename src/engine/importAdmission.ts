@@ -29,7 +29,7 @@ export function prepareGenericImport(base:AppState,patch:ImportPatch):AppState{
   checkNewKeys(base.subjects,patch.subjects,s=>JSON.stringify([s.courseId,s.semesterId,norm(s.name)]),'Oferta');
   checkNewKeys(base.subjects.filter(s=>s.code),patch.subjects.filter(s=>s.code),s=>JSON.stringify([s.courseId,s.semesterId,s.code]),'Código de oferta');
   checkNewKeys(base.sessions,patch.sessions,s=>JSON.stringify([s.courseId,s.semesterId,s.subjectId,s.day,s.slotId,s.periodId??'',s.kind,s.parallelRoomId??'']),'Sesión');
-  for(const s of patch.subjects){if(!candidate.courses.find(c=>c.id===s.courseId)?.semesters[s.semesterId].enabled)throw new Error('Oferta en semestre deshabilitado: '+s.id);if(s.sharedOfferKey||s.attendanceByKind||s.periodBlockRequirements)throw new Error('Use el editor documental para evidencias o vínculos: '+s.id);}
+  for(const s of patch.subjects){if(!candidate.courses.find(c=>c.id===s.courseId)?.semesters[s.semesterId].enabled)throw new Error('Oferta en semestre deshabilitado: '+s.id);if(s.sharedOfferKey||s.periodBlockRequirements)throw new Error('Use el editor documental para evidencias o vínculos: '+s.id);}
   for(const s of patch.sessions){
     const course=candidate.courses.find(c=>c.id===s.courseId)!,sub=candidate.subjects.find(x=>x.id===s.subjectId)!;const sem=course.semesters[s.semesterId];
     if(sem.weekPeriods?.length&&!s.periodId)throw new Error('Falta periodo explícito: '+s.subjectId);

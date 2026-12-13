@@ -30,6 +30,6 @@ export function academicDashboard(st:AppState,semester:SemesterId,week:number,le
   for(const room of result.rooms)for(const c of room.cells)cells[c.status]++;
   exceptional.cells=cells;exceptional.weekIncidents=incidents.filter(i=>i.week===week||i.recoveryWeek===week).length;exceptional.weekReservations=reservations.filter(r=>r.startWeek<=week&&week<=r.endWeek).length;
  }catch(e){exceptional.errors=[e instanceof Error?e.message:String(e)];}
- return {format:'educ-indicators-v1',semester,week,coverage:{...counts(rows,offers),registeredTeachers:st.professors.length,activeTeachers:teachers.length},attendance:{verified:valid.verifiedAttendanceSessions,estimated:valid.estimatedAttendanceSessions,unknown:valid.unknownAttendanceSessions},issues,issueCount:valid.violations.length,quality,occupancy,degrees,groups,teachers,exceptional};
+ return {format:'educ-indicators-v1',semester,week,coverage:{...counts(rows,offers),registeredTeachers:st.professors.length,activeTeachers:teachers.length},issues,issueCount:valid.violations.length,quality,occupancy,degrees,groups,teachers,exceptional};
 }
 export type Dashboard=ReturnType<typeof academicDashboard>;

@@ -101,7 +101,6 @@ export interface CourseGroup {
   label: string; // PRIMERO, PRIMERO C, TERCERO C (MENCIÓN EDUCACIÓN FÍSICA)
   fullTitle: string; // PRIMERO DE EDUCACIÓN SOCIAL, 1ºC EDUCACIÓN PRIMARIA
   subtitle?: string; // Optional mention(s), e.g. "MENCIÓN EDUCACIÓN FÍSICA"
-  enrolledStudents?: number; // Matrícula estimada para validación de aforo (desdoble usa 50%)
   semesters: Record<SemesterId, CourseSemesterSettings>;
 }
 
@@ -111,7 +110,7 @@ export interface Room {
   shortName: string; // AULA 0.5
   building: string; // Aulario del Obelisco
   type: RoomType;
-  capacity: number;
+  capacity: number; // Plazas; 0 = sin registrar
 }
 
 export interface Professor {
@@ -121,26 +120,6 @@ export interface Professor {
   maxWeeklyHours: number;
   // Key format: `${dayId}__${slotId}` -> AvailabilityStatus (defaults to 'disponible')
   availability: Record<string, AvailabilityStatus>;
-}
-
-/** Source is a human-provided reference, not independently authenticated by the application. */
-export type AttendanceRecord =
-  | {status:'verified'|'estimated'; count:number; source:string}
-  | {status:'unknown'; count?:never; source:string};
-
-/** Documented union for the exact set of offers in one physical block.
- * Applies to every block of this kind during these weeks; no personal identifiers. */
-export interface SharedAttendanceRecord {
-  id: string;
-  academicYear:string;
-  semesterId: SemesterId;
-  sharedOfferKey: string;
-  kind: SessionKind;
-  startWeek: number;
-  endWeek: number;
-  members: {subjectId:string; courseId:string; count:number; attendanceSource:string}[];
-  uniqueCount: number;
-  source: string;
 }
 
 /** Expected block counts explicitly declared for a named course period. */
@@ -164,7 +143,6 @@ export interface Subject {
   name: string;
   color: SubjectColorKey;
   periodBlockRequirements?: PeriodBlockRequirement[];
-  attendanceByKind?: Partial<Record<SessionKind, AttendanceRecord>>; // Attendance per physical block; maximum subgroup size for desdoble
   sessionsPerWeek: number; // Standard 2 sessions of 2h = 4h/week
   requiredRoomType: RoomType;
   preferredRoomId?: string; // Specific workshop/special room when required
@@ -211,7 +189,6 @@ export type ConflictType =
   | 'professor_unavailable'
   | 'professor_overload'
   | 'room_type_mismatch'
-  | 'room_capacity_exceeded'
   | 'room_instability'
   | 'same_subject_same_day'
   | 'unassigned_sessions'
@@ -262,7 +239,6 @@ export interface GenerationOptions {
   preferDefaultRoom: boolean;
   respectProfessorPreferences: boolean;
   minimizeBuildingSwitches?: boolean;
-  enforceRoomCapacity?: boolean;
   enforceProfessorMaxHours?: boolean;
   optimizeLocalSearch?: boolean;
   syncLinkedGroups?: boolean;
@@ -292,13 +268,9 @@ export interface TaskDomainDiagnostic {
   kind?: SessionKind;
   subjectIds: string[];
   requestedBlocks: number;
-  code: 'NO_COMMON_TIME' | 'NO_COMMON_ROOM' | 'NO_CAPACITY' | 'FIXED_MIRROR_INCOMPATIBLE' | 'DOMAIN_NONEMPTY';
-  requiredCapacityEstimate: number; // Known component only when attendanceUnknown is true
-  attendanceUnknown?: boolean;
-  attendanceEstimated?: boolean;
-  maximumCompatibleCapacity: number | null;
+  code: 'NO_COMMON_TIME' | 'NO_COMMON_ROOM' | 'FIXED_MIRROR_INCOMPATIBLE' | 'DOMAIN_NONEMPTY';
   compatibleRoomCount: number;
-  compatibleRoomIds?: string[]; // Static room domain before capacity filtering
+  compatibleRoomIds?: string[]; // Static room domain
   admissibleRoomCount: number;
 }
 
@@ -311,13 +283,9 @@ export interface IndependentCheck {
 export interface IndependentValidationReport {
   violations: IndependentCheck[];
   unassignedProfessorSessions: number;
-  unknownAttendanceSessions: number;
-  estimatedAttendanceSessions: number;
-  verifiedAttendanceSessions: number;
   checkedSessions: number;
   documentedPeriodGroupsChecked?:number;
   observedPeriodGroupsWithoutRequirement?:number;
-  appliedSharedAttendanceIds?:string[];
 }
 
 export interface GenerationTransitionReport {
@@ -335,10 +303,7 @@ export interface PendingTaskDiagnostic {
   subjectIds: string[];
   kind: SessionKind;
   missingSubjectIds: string[];
-  reason: 'NO_COMMON_TIME' | 'NO_COMMON_ROOM' | 'NO_CAPACITY' | 'FIXED_MIRROR_INCOMPATIBLE' | 'NO_POLICY_POSITION' | 'NO_DIRECT_POSITION' | 'DIRECT_SCREEN_POSITION' | 'PARTIAL_ATOMIC_TASK';
-  estimatedAttendance: number;
-  attendanceUnknown: boolean;
-  maxCompatibleCapacity: number | null;
+  reason: 'NO_COMMON_TIME' | 'NO_COMMON_ROOM' | 'FIXED_MIRROR_INCOMPATIBLE' | 'NO_POLICY_POSITION' | 'NO_DIRECT_POSITION' | 'DIRECT_SCREEN_POSITION' | 'PARTIAL_ATOMIC_TASK';
   compatibleRoomIds: string[];
   admissibleRoomCount: number;
   nominalPositions: number;
@@ -381,7 +346,6 @@ export interface ScenarioSnapshot {
 
 export interface AppState {
   version: number;
-  sharedAttendance?: SharedAttendanceRecord[];
   config: FacultyConfig;
   degrees: Degree[];
   courses: CourseGroup[];

@@ -22,7 +22,7 @@ export function scenarioCandidate(snapshot:ScenarioSnapshot):AppState {
   decodeScenarios(JSON.stringify([snapshot]));return structuredClone(snapshot.fullState);
 }
 export function scenarioDiff(current:AppState,candidate:AppState){
-  const fields=['config','degrees','courses','rooms','professors','subjects','sharedAttendance','sessions'] as const;
+  const fields=['config','degrees','courses','rooms','professors','subjects','sessions'] as const;
   return fields.filter(k=>JSON.stringify(current[k])!==JSON.stringify(candidate[k]));
 }
 /** Single-key compare-before-write. Detects stale sequential writers, not an atomic

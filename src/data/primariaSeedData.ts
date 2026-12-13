@@ -22,7 +22,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 1.1',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-12',
@@ -30,7 +30,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 1.2',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-21',
@@ -38,7 +38,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 2.1',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-22',
@@ -46,7 +46,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 2.2',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-31',
@@ -54,7 +54,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 3.1',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-32',
@@ -62,7 +62,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 3.2',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-33',
@@ -70,7 +70,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 3.3',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 60,
+    capacity: 0,
   },
   {
     id: 'room-04',
@@ -78,7 +78,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA 0.4',
     building: 'Edificio FCEDU',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-a14',
@@ -86,7 +86,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA A14',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-a17',
@@ -94,7 +94,7 @@ export const primariaRooms: Room[] = [
     shortName: 'AULA A17',
     building: 'Aulario del Obelisco',
     type: 'ordinaria',
-    capacity: 65,
+    capacity: 0,
   },
   {
     id: 'room-inf2',
@@ -102,7 +102,7 @@ export const primariaRooms: Room[] = [
     shortName: 'Aula Informática 2',
     building: 'Edificio FCEDU',
     type: 'informatica',
-    capacity: 60,
+    capacity: 0,
   },
   {
     id: 'room-mus',
@@ -110,7 +110,7 @@ export const primariaRooms: Room[] = [
     shortName: 'Aula de música',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 55,
+    capacity: 0,
   },
   {
     id: 'room-ef',
@@ -118,7 +118,7 @@ export const primariaRooms: Room[] = [
     shortName: 'Aula taller EF',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 60,
+    capacity: 0,
   },
   {
     id: 'room-mat',
@@ -126,7 +126,7 @@ export const primariaRooms: Room[] = [
     shortName: 'Taller matemáticas',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 60,
+    capacity: 0,
   },
   {
     id: 'room-pla',
@@ -134,11 +134,19 @@ export const primariaRooms: Room[] = [
     shortName: 'Taller plástica',
     building: 'Edificio FCEDU',
     type: 'taller',
-    capacity: 40,
+    capacity: 0,
   },
 ];
 
 export const primariaProfessors: Professor[] = [];
+
+/** 3.º de Primaria, 2.º semestre: el horario oficial publica una tabla para las semanas 8-13 y otra para las semanas 14-15. */
+function thirdYearPeriods(prefix: string, slotIds: string[], optativas: string) {
+  return [
+    { id: `${prefix}-s2-w813`, weeksLabel: 'SEMANA 8-13', weeksSubLabel: '(del 29 de marzo al 7 de mayo)', startWeek: 8, endWeek: 13, days: [...DAYS_LJ], slotIds: [...slotIds] },
+    { id: `${prefix}-s2-w1415`, weeksLabel: 'SEMANA 14-15', weeksSubLabel: '(del 10 al 21 de mayo)', startWeek: 14, endWeek: 15, days: [...DAYS_LJ], slotIds: [...slotIds], footnote: `Las asignaturas optativas finalizan el ${optativas} de mayo.` },
+  ];
+}
 
 export const primariaCourses: CourseGroup[] = [
   // ============ PRIMERO ============
@@ -149,7 +157,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'C',
     label: 'PRIMERO C',
     fullTitle: '1ºC EDUCACIÓN PRIMARIA',
-    enrolledStudents: 58,
     semesters: {
       S1: {
         enabled: true,
@@ -178,7 +185,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'D',
     label: 'PRIMERO D',
     fullTitle: '1ºD EDUCACIÓN PRIMARIA',
-    enrolledStudents: 58,
     semesters: {
       S1: {
         enabled: true,
@@ -207,7 +213,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'E',
     label: 'PRIMERO E',
     fullTitle: '1ºE EDUCACIÓN PRIMARIA',
-    enrolledStudents: 56,
     semesters: {
       S1: {
         enabled: true,
@@ -236,7 +241,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'F',
     label: 'PRIMERO F',
     fullTitle: '1ºF EDUCACIÓN PRIMARIA',
-    enrolledStudents: 56,
     semesters: {
       S1: {
         enabled: true,
@@ -267,7 +271,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'C',
     label: 'SEGUNDO C',
     fullTitle: '2ºC EDUCACIÓN PRIMARIA',
-    enrolledStudents: 56,
     semesters: {
       S1: {
         enabled: true,
@@ -297,7 +300,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'D',
     label: 'SEGUNDO D',
     fullTitle: '2ºD EDUCACIÓN PRIMARIA',
-    enrolledStudents: 56,
     semesters: {
       S1: {
         enabled: true,
@@ -327,7 +329,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'E',
     label: 'SEGUNDO E',
     fullTitle: '2ºE EDUCACIÓN PRIMARIA',
-    enrolledStudents: 54,
     semesters: {
       S1: {
         enabled: true,
@@ -357,7 +358,6 @@ export const primariaCourses: CourseGroup[] = [
     groupCode: 'F',
     label: 'SEGUNDO F',
     fullTitle: '2ºF EDUCACIÓN PRIMARIA',
-    enrolledStudents: 54,
     semesters: {
       S1: {
         enabled: true,
@@ -390,7 +390,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'TERCERO C (MENCIÓN EDUCACIÓN FÍSICA)',
     fullTitle: '3ºC EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN FÍSICA',
-    enrolledStudents: 52,
     semesters: {
       S1: {
         enabled: true,
@@ -407,11 +406,12 @@ export const primariaCourses: CourseGroup[] = [
         days: DAYS_LJ,
         slotIds: MORNING_SLOTS,
         defaultRoomId: 'room-21',
-        weeksLabel: 'SEMANA 8-13',
-        weeksSubLabel: '(Del 29 de marzo al 7 de mayo)',
+        weeksLabel: 'SEMANA 8-15',
+        weeksSubLabel: '(del 29 de marzo al 21 de mayo)',
+        weekPeriods: thirdYearPeriods('ep-3c', MORNING_SLOTS, '17 (lunes y miércoles) y el 18 (martes y jueves)'),
         headerNote: 'Semana 1-7: Prácticum II (Del 1 de febrero al 19 de marzo)',
         footnote:
-          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril (antes y después en gran grupo de L a J). Semanas 14-15 (10–21 mayo): TIC solo X 8-10 y Ciencias Naturales L–J 10-12. Optativas finalizan el 17/18 de mayo.',
+          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril (antes y después en gran grupo de L a J). Optativas finalizan el 17/18 de mayo.',
       },
     },
   },
@@ -423,7 +423,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'TERCERO D (MENCIÓN EDUCACIÓN EMOCIONAL)',
     fullTitle: '3ºD EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN EMOCIONAL Y SOCIAL',
-    enrolledStudents: 52,
     semesters: {
       S1: {
         enabled: true,
@@ -440,11 +439,12 @@ export const primariaCourses: CourseGroup[] = [
         days: DAYS_LJ,
         slotIds: MORNING_SLOTS,
         defaultRoomId: 'room-04',
-        weeksLabel: 'SEMANA 8-13',
-        weeksSubLabel: '(Del 29 de marzo al 7 de mayo)',
+        weeksLabel: 'SEMANA 8-15',
+        weeksSubLabel: '(del 29 de marzo al 21 de mayo)',
+        weekPeriods: thirdYearPeriods('ep-3d', MORNING_SLOTS, '17 (lunes y miércoles) y el 18 (martes y jueves)'),
         headerNote: 'Semana 1-7: Prácticum II (Del 1 de febrero al 19 de marzo)',
         footnote:
-          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril (antes y después en gran grupo de L a J). Semanas 14-15 (10–21 mayo): TIC solo L 10-12 y Ciencias Naturales L 8-10 y M–J 10-12. Optativas finalizan el 17/18 de mayo.',
+          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril (antes y después en gran grupo de L a J). Optativas finalizan el 17/18 de mayo.',
       },
     },
   },
@@ -456,7 +456,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'TERCERO E (MENCIÓN EDUCACIÓN MUSICAL Y LENGUA EXTRANJERA: INGLÉS)',
     fullTitle: '3ºE EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN MUSICAL / MENCIÓN LENGUA EXTRANJERA: INGLÉS',
-    enrolledStudents: 50,
     semesters: {
       S1: {
         enabled: true,
@@ -473,11 +472,12 @@ export const primariaCourses: CourseGroup[] = [
         days: DAYS_LJ,
         slotIds: MORNING_SLOTS,
         defaultRoomId: 'room-a12',
-        weeksLabel: 'SEMANA 8-13',
-        weeksSubLabel: '(Del 29 de marzo al 7 de mayo)',
+        weeksLabel: 'SEMANA 8-15',
+        weeksSubLabel: '(del 29 de marzo al 21 de mayo)',
+        weekPeriods: thirdYearPeriods('ep-3e', MORNING_SLOTS, '17 (lunes y miércoles) y el 18 (martes y jueves)'),
         headerNote: 'Semana 1-7: Prácticum II (Del 1 de febrero al 19 de marzo)',
         footnote:
-          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril (antes y después en gran grupo de L a J). Semanas 14-15 (10–21 mayo): TIC solo L 8-10 y Ciencias Naturales L–J 10-12. Optativas finalizan el 17/18 de mayo.',
+          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril (antes y después en gran grupo de L a J). Optativas finalizan el 17/18 de mayo.',
       },
     },
   },
@@ -489,7 +489,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'TERCERO F (MENCIÓN EDUCACIÓN INCLUSIVA)',
     fullTitle: '3ºF EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN INCLUSIVA',
-    enrolledStudents: 50,
     semesters: {
       S1: {
         enabled: true,
@@ -506,12 +505,13 @@ export const primariaCourses: CourseGroup[] = [
         days: DAYS_LJ,
         slotIds: ['12-14', '15-17', '17-19'],
         defaultRoomId: 'room-11',
-        weeksLabel: 'SEMANA 8-13',
-        weeksSubLabel: '(Del 29 de marzo al 7 de mayo)',
+        weeksLabel: 'SEMANA 8-15',
+        weeksSubLabel: '(del 29 de marzo al 21 de mayo)',
+        weekPeriods: thirdYearPeriods('ep-3f', ['12-14', '15-17', '17-19'], '18 (lunes y miércoles) y el 19 (martes y jueves)'),
         headerNote:
           'Semana 1-7: Prácticum II (Del 1 de febrero al 19 de marzo) · Optativas en turno de mañana (12-14) y troncales de tarde (15-19)',
         footnote:
-          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril. Semanas 14-15 (10–21 mayo): TIC solo M 15-17 y Ciencias Naturales L–J 17-19. Optativas (turno de mañana 12-14) finalizan el 18/19 de mayo.',
+          '*DESDOBLE Didáctica de las Ciencias de la Naturaleza: del 5 al 23 de abril. Optativas (turno de mañana 12-14) finalizan el 18/19 de mayo.',
       },
     },
   },
@@ -525,7 +525,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'CUARTO C (MENCIÓN EDUCACIÓN FÍSICA)',
     fullTitle: '4ºC EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN FÍSICA',
-    enrolledStudents: 48,
     semesters: {
       S1: {
         enabled: true,
@@ -556,7 +555,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'CUARTO D (MENCIÓN EDUCACIÓN EMOCIONAL)',
     fullTitle: '4ºD EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN EMOCIONAL Y SOCIAL',
-    enrolledStudents: 48,
     semesters: {
       S1: {
         enabled: true,
@@ -587,7 +585,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'CUARTO E (MENCIÓN EDUCACIÓN MUSICAL Y LENGUA EXTRANJERA: INGLÉS)',
     fullTitle: '4ºE EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN MUSICAL / MENCIÓN LENGUA EXTRANJERA: INGLÉS',
-    enrolledStudents: 46,
     semesters: {
       S1: {
         enabled: true,
@@ -618,7 +615,6 @@ export const primariaCourses: CourseGroup[] = [
     label: 'CUARTO F (MENCIÓN EDUCACIÓN INCLUSIVA)',
     fullTitle: '4ºF EDUCACIÓN PRIMARIA',
     subtitle: 'MENCIÓN EDUCACIÓN INCLUSIVA',
-    enrolledStudents: 46,
     semesters: {
       S1: {
         enabled: true,
@@ -1889,7 +1885,33 @@ function buildPrimariaData(): { subjects: Subject[]; sessions: ScheduledSession[
     }
   }
 
+  addThirdYearLateWeeks(subjects, sessions);
   return { subjects, sessions };
+}
+
+/** Clases de las semanas 14-15. Usan identificadores propios para no desplazar los ya guardados. */
+function addThirdYearLateWeeks(subjects: Subject[], sessions: ScheduledSession[]) {
+  const allWeek: DayId[] = ['LUNES', 'MARTES', 'MIERCOLES', 'JUEVES'];
+  const cn = (g: string, days: DayId[], slot: string): [string, DayId, string][] => days.map((d) => [`sub-ep${g}-s2-cn`, d, slot]);
+  const core: Record<string, [string, DayId, string][]> = {
+    '3c': [['sub-ep3c-s2-tic', 'MIERCOLES', '8-10'], ...cn('3c', allWeek, '10-12')],
+    '3d': [['sub-ep3d-s2-tic', 'LUNES', '10-12'], ...cn('3d', ['LUNES'], '8-10'), ...cn('3d', ['MARTES', 'MIERCOLES', 'JUEVES'], '10-12')],
+    '3e': [['sub-ep3e-s2-tic', 'LUNES', '8-10'], ...cn('3e', allWeek, '10-12')],
+    '3f': [['sub-ep3f-s2-tic', 'MARTES', '15-17'], ...cn('3f', allWeek, '17-19')],
+  };
+  let n = 1;
+  for (const [g, rows] of Object.entries(core)) {
+    const early = sessions.filter((s) => s.courseId === `course-ep-${g}` && s.semesterId === 'S2');
+    early.forEach((s) => { s.periodId = `ep-${g}-s2-w813`; });
+    const late = (base: ScheduledSession, day: DayId, slotId: string, kind: ScheduledSession['kind']) =>
+      sessions.push({ ...base, id: `ses-ep3-late-${n++}`, periodId: `ep-${g}-s2-w1415`, day, slotId, kind });
+    for (const [subjectId, day, slotId] of rows) {
+      const base = early.find((s) => s.subjectId === subjectId);
+      if (!base) throw new Error(`Falta la oferta ${subjectId}`);
+      late(base, day, slotId, subjectId.endsWith('-cn') ? 'gran_grupo' : 'normal');
+    }
+    for (const s of early) if (subjects.find((x) => x.id === s.subjectId)?.isElective) late(s, s.day, s.slotId, s.kind);
+  }
 }
 
 const built = buildPrimariaData();

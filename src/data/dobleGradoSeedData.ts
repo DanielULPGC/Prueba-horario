@@ -24,7 +24,6 @@ export const dobleGradoCourses: CourseGroup[] = [
     label: 'PRIMERO: GRUPO 1 (1ºA + 1ºC)',
     fullTitle: '1º DOBLE GRADO · GRUPO 1 (1ºC + 1ºA)',
     subtitle: '1ºC EDUCACIÓN PRIMARIA (AULA 1.1) · 1ºA EDUCACIÓN INFANTIL (AULA A21)',
-    enrolledStudents: 25,
     semesters: {
       S1: {
         enabled: true,
@@ -54,7 +53,6 @@ export const dobleGradoCourses: CourseGroup[] = [
     label: 'PRIMERO: GRUPO 2 (1ºB + 1ºF)',
     fullTitle: '1º DOBLE GRADO · GRUPO 2 (1ºF + 1ºB)',
     subtitle: '1ºF EDUCACIÓN PRIMARIA (AULA 2.5) · 1ºB EDUCACIÓN INFANTIL (AULA A21)',
-    enrolledStudents: 25,
     semesters: {
       S1: {
         enabled: true,
@@ -86,7 +84,6 @@ export const dobleGradoCourses: CourseGroup[] = [
     label: 'SEGUNDO: GRUPO 1 (2ºC + 2ºB)',
     fullTitle: '2º DOBLE GRADO · GRUPO 1 (2ºC + 2ºB)',
     subtitle: '2ºC EDUCACIÓN PRIMARIA (AULA 3.1) · 2ºB EDUCACIÓN INFANTIL (AULA A27)',
-    enrolledStudents: 25,
     semesters: {
       S1: {
         enabled: true,
@@ -174,7 +171,6 @@ export const dobleGradoCourses: CourseGroup[] = [
     label: 'SEGUNDO: GRUPO 2 (2ºA + 2ºF)',
     fullTitle: '2º DOBLE GRADO · GRUPO 2 (2ºA + 2ºF)',
     subtitle: '2ºA EDUCACIÓN INFANTIL (AULA A27 / ref. A15) · 2ºF EDUCACIÓN PRIMARIA (AULA 3.1 / 3.2)',
-    enrolledStudents: 25,
     semesters: {
       S1: {
         enabled: true,
@@ -264,7 +260,6 @@ export const dobleGradoCourses: CourseGroup[] = [
     label: 'TERCERO: MENCIÓN SEGUNDA LENGUA INGLESA (2ºA+3ºA+3ºE+3ºF)',
     fullTitle: '3º DOBLE GRADO · MENCIÓN SEGUNDA LENGUA INGLESA',
     subtitle: '2ºA (A27) · 3ºA (A25) · 3ºE (A12 / 2.2) · 3ºF (1.1)',
-    enrolledStudents: 20,
     semesters: {
       S1: {
         enabled: true,
@@ -368,7 +363,6 @@ export const dobleGradoCourses: CourseGroup[] = [
     label: 'TERCERO: MENCIÓN EDUCACIÓN INCLUSIVA (2ºB+3ºB+3ºE+3ºF)',
     fullTitle: '3º DOBLE GRADO · MENCIÓN EDUCACIÓN INCLUSIVA',
     subtitle: '2ºB (A27) · 3ºB (A25) · 3ºE (A12) · 3ºF (1.1)',
-    enrolledStudents: 20,
     semesters: {
       S1: {
         enabled: true,

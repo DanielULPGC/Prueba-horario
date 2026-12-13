@@ -1,4 +1,4 @@
-import type {AppState,Professor,SemesterId,AvailabilityStatus} from '../types/schedule';
+import type {AppState,SemesterId,AvailabilityStatus} from '../types/schedule';
 import {validateState} from './stateValidation';
 import {teacherProfile} from './teacherPlanning';
 import {sessionTeachingRange} from './academicCalendar';

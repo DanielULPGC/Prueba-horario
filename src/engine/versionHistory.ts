@@ -51,7 +51,7 @@ export function compareSnapshots(a:Snapshot,b:Snapshot,semester:SemesterId):Diff
  diff('Sesión',a.state.sessions.filter(x=>x.semesterId===semester),b.state.sessions.filter(x=>x.semesterId===semester),(x,s)=>`${subject(s,x.subjectId)} · ${group(s,x.courseId)}`,(x,s)=>`${DAY_LABELS[x.day]} ${slot(s,x.slotId)} · ${room(s,x.roomId)} · ${teacher(s,x.professorId)}${x.locked?' · fijada':''}`);
  diff('Asignatura',a.state.subjects.filter(x=>x.semesterId===semester),b.state.subjects.filter(x=>x.semesterId===semester),x=>x.name,(x,s)=>`${x.name} · ${teacher(s,x.professorId)}`);
  diff('Docente',a.state.professors,b.state.professors,x=>x.name,x=>`${x.name} · ${x.department||'sin departamento'} · máximo ${x.maxWeeklyHours||'sin límite'} h`);
- diff('Aula',a.state.rooms,b.state.rooms,x=>x.name,x=>`${x.name} · ${x.building} · ${x.capacity} plazas`);
+ diff('Aula',a.state.rooms,b.state.rooms,x=>x.name,x=>`${x.name} · ${x.building}${x.capacity?` · ${x.capacity} plazas`:''}`);
  diff('Incidencia',a.weekly[semester]?.incidents??[],b.weekly[semester]?.incidents??[],x=>x.reason,x=>`${x.kind==='cancel'?'Suspensión':x.kind==='replace'?'Sustitución':x.kind==='move'?'Cambio puntual':'Recuperación'} · semana ${x.week}`);
  diff('Reserva',a.weekly[semester]?.reservations??[],b.weekly[semester]?.reservations??[],x=>x.title,(x,s)=>`${room(s,x.roomId)} · ${DAY_LABELS[x.day]} ${slot(s,x.slotId)} · semanas ${x.startWeek}–${x.endWeek}`);
  return rows;

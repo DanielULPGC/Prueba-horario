@@ -1,26 +1,23 @@
 import {resolveTeachingRange} from './academicCalendar';
-import { resolveAttendance, resolvePhysicalAttendance, sharedAttendanceStructureError, sharedAttendanceStale, periodRequirementStructureError } from './attendance';
+import { periodRequirementStructureError } from './attendance';
 import type { AppState, SemesterId, ScheduledSession, IndependentValidationReport } from '../types/schedule';
 
 /** Independent calendar expansion, no imports from detector or solver.
  *  Checks the implemented weekly model; not a certification of academic data.
  */
-export function validateScheduleIndependently(state: AppState, semester: SemesterId, options: {enforceRoomCapacity?:boolean; enforceProfessorMaxHours?:boolean; distinguishOccurrences?:boolean} = {}): IndependentValidationReport {
+export function validateScheduleIndependently(state: AppState, semester: SemesterId, options: {enforceProfessorMaxHours?:boolean; distinguishOccurrences?:boolean} = {}): IndependentValidationReport {
   const rows=state.sessions.filter(s=>s.semesterId===semester);
   const courses=new Map(state.courses.map(c=>[c.id,c]));
   const subjects=new Map(state.subjects.map(s=>[s.id,s]));
   const rooms=new Map(state.rooms.map(r=>[r.id,r]));
   const teachers=new Map(state.professors.map(p=>[p.id,p]));
   const times=new Map(state.config.timeSlots.map(t=>[t.id,t]));
-  const result:IndependentValidationReport={violations:[],unassignedProfessorSessions:0,unknownAttendanceSessions:0,estimatedAttendanceSessions:0,verifiedAttendanceSessions:0,checkedSessions:rows.length};
+  const result:IndependentValidationReport={violations:[],unassignedProfessorSessions:0,checkedSessions:rows.length};
   const seen=new Set<string>();
   function error(code:string, sessions:ScheduledSession[],detail:string) {
     const ids=sessions.map(s=>s.id).sort(); const key=JSON.stringify([code,ids,...(options.distinguishOccurrences?[detail]:[])]);
     if(!seen.has(key)){seen.add(key);result.violations.push({code,sessionIds:ids,detail});}
   }
-  const sharedError=sharedAttendanceStructureError(state.sharedAttendance);
-  if(sharedError)error('SHARED_ATTENDANCE_INVALID',[],sharedError);
-  else for(const r of state.sharedAttendance??[])if(r.semesterId===semester&&sharedAttendanceStale(state,r))result.violations.push({code:'SHARED_ATTENDANCE_STALE',sessionIds:[],detail:`Registro ${r.id}: identidad o matrícula verificada modificada; no se aplica deducción.`});
   let documentedPeriodGroupsChecked=0;
   const observedGroups=new Set(rows.filter(s=>s.periodId).map(s=>JSON.stringify([s.subjectId,s.periodId])));
   const documentedGroups=new Set<string>();
@@ -40,9 +37,8 @@ export function validateScheduleIndependently(state: AppState, semester: Semeste
   }
   result.documentedPeriodGroupsChecked=documentedPeriodGroupsChecked;
   result.observedPeriodGroupsWithoutRequirement=[...observedGroups].filter(k=>!documentedGroups.has(k)).length;
-  type Entry={s:ScheduledSession; from:number; to:number; choice:boolean; column:string; estimate:number; status: 'unknown'|'estimated'|'verified'};
+  type Entry={s:ScheduledSession; from:number; to:number; choice:boolean; column:string};
   const weeks=new Map<number,Entry[]>();
-  const appliedRecords=new Set<string>();
   const ids=new Set<string>();
   for(const s of rows){
     if(ids.has(s.id))error('DUPLICATE_ID',[s],'Identificador de sesión repetido'); ids.add(s.id);
@@ -64,13 +60,8 @@ export function validateScheduleIndependently(state: AppState, semester: Semeste
     if(!s.professorId)result.unassignedProfessorSessions++;
     if(p){for(const x of state.config.timeSlots)if(p.availability[`${s.day}__${x.id}`]==='no_disponible'&&from<x.endHour*60&&x.startHour*60<to)error('TEACHER_UNAVAILABLE',[s],'Disponibilidad docente incompatible');}
     const choice=Boolean(sub.isElective||sub.isMention);
-    const attendance=resolveAttendance(c,s.kind,sub);
-    if(attendance.status==='unknown')result.unknownAttendanceSessions++;
-    else if(attendance.status==='estimated')result.estimatedAttendanceSessions++;
-    else result.verifiedAttendanceSessions++;
-    const estimate=attendance.count??0;
     const column=(sem.parallelRoomIds?.length??0)>1?(s.parallelRoomId??s.roomId):'single';
-    const entry={s,from,to,choice,column,estimate,status:attendance.status};
+    const entry={s,from,to,choice,column};
     for(let w=start;w<=end;w++){const list=weeks.get(w)??[];list.push(entry);weeks.set(w,list);}
   }
   for(const [w,entries] of weeks){
@@ -81,7 +72,7 @@ export function validateScheduleIndependently(state: AppState, semester: Semeste
       day.sort((a,b)=>a.from-b.from||a.to-b.to);
       for(let i=0;i<day.length;i++)for(let j=i+1;j<day.length&&day[j].from<day[i].to;j++){
         const a=day[i],b=day[j];const x=a.s,y=b.s;
-        const sameOffer=Boolean(x.sharedOfferKey&&x.sharedOfferKey===y.sharedOfferKey&&x.kind===y.kind&&x.courseId!==y.courseId&&a.from===b.from&&a.to===b.to);
+        const sameOffer=Boolean(x.sharedOfferKey&&x.sharedOfferKey===y.sharedOfferKey&&(x.kind===y.kind||(x.kind!=='normal'&&y.kind!=='normal'))&&x.courseId!==y.courseId&&a.from===b.from&&a.to===b.to);
         if(sameOffer&&x.roomId!==y.roomId)error('SHARED_ROOM',[x,y],`Semana ${w}: aulas distintas`);
         if(sameOffer&&x.professorId&&y.professorId&&x.professorId!==y.professorId)error('SHARED_TEACHER',[x,y],`Semana ${w}: docentes distintos`);
         const physical=sameOffer&&x.roomId===y.roomId;
@@ -89,20 +80,11 @@ export function validateScheduleIndependently(state: AppState, semester: Semeste
         if(x.professorId&&x.professorId===y.professorId&&!physical)error('TEACHER_OVERLAP',[x,y],`Semana ${w}: solapamiento docente`);
         if(x.courseId===y.courseId&&a.column===b.column&&!(a.choice&&b.choice&&x.subjectId!==y.subjectId))error('GROUP_OVERLAP',[x,y],`Semana ${w}: solapamiento de grupo`);
       }
-      const physical=new Map<string,Entry[]>();
-      for(const e of day){const s=e.s;const k=JSON.stringify([s.roomId,e.from,e.to,s.kind,s.sharedOfferKey||s.id]);const a=physical.get(k)??[];a.push(e);physical.set(k,a);
+      for(const e of day){const s=e.s;
         if(s.professorId){const m=workload.get(s.professorId)??new Map<string,number>();const key=JSON.stringify([s.day,s.roomId,e.from,e.to,s.kind,s.sharedOfferKey||s.id]);m.set(key,e.to-e.from);workload.set(s.professorId,m);}}
-      if(options.enforceRoomCapacity!==false)for(const es of physical.values()){
-        const first=es[0].s;
-        const attendance=resolvePhysicalAttendance(state,semester,first.sharedOfferKey,first.kind,w,es.map(e=>({course:courses.get(e.s.courseId),subject:subjects.get(e.s.subjectId)})));
-        if(attendance.recordId)appliedRecords.add(attendance.recordId);
-        const n=attendance.count,cap=rooms.get(first.roomId)!.capacity;
-        if(n>cap)error(es.every(e=>e.status==='verified')?'CAPACITY_VERIFIED':'CAPACITY_ESTIMATE',es.map(e=>e.s),`Semana ${w}: suma ${n} > ${cap} plazas (${es.every(e=>e.status==='verified')?'registros declarados verificados':es.some(e=>e.status==='unknown')?'componente conocido; faltan datos':'incluye estimaciones'})`);
-      }
     }
     if(options.enforceProfessorMaxHours!==false)for(const [id,m] of workload){const max=teachers.get(id)?.maxWeeklyHours??0;const h=[...m.values()].reduce((a,b)=>a+b,0)/60;if(max>0&&h>max)error('TEACHER_LOAD',entries.filter(e=>e.s.professorId===id).map(e=>e.s),`Semana ${w}: ${h} h > ${max} h`);}
   }
-  result.appliedSharedAttendanceIds=[...appliedRecords].sort();
   return result;
 }
 

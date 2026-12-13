@@ -43,7 +43,7 @@ export function generateStandaloneDraft(before:AppState,options:GenerationOption
  const afterReservationErrors=validateReservations(candidate,sem,reservations,[]);
  const strict=validateScheduleIndependently(candidate,sem,{distinguishOccurrences:true});
  const reasons:string[]=[];
- if(opts.enforceRoomCapacity===false)reasons.push('Exploratoria: no se admite como edición ordinaria.');
+ if(opts.enforceProfessorMaxHours===false)reasons.push('Exploratoria: no se admite como edición ordinaria.');
  if(result.report.totalPlaced!==result.report.totalRequested||result.report.issues.length||!result.report.transitionValidation||result.report.transitionValidation.violations.length)reasons.push('La generación no acredita la conservación y completitud del ámbito.');
  if(afterReservationErrors.length)reasons.push('Reservas incompatibles: '+afterReservationErrors.join(' · '));
  const projected=reasons.length?null:projectGeneratedDraft(before,result.sessions,sem);

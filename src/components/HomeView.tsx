@@ -49,9 +49,8 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
   const sessions = state.sessions.filter((s) => s.semesterId === semester);
   const groups = new Set(sessions.map((s) => s.courseId)).size;
   const rooms = new Set(sessions.map((s) => s.roomId)).size;
-  // Mismos controles que bloquean la impresión para difusión: se avisa antes de llegar al PDF.
+  // Incidencias del semestre: se avisa aquí antes de exportar o imprimir.
   const findings = useMemo(() => validateScheduleIndependently(state, semester).violations, [state, semester]);
-  const overCapacity = findings.filter((v) => v.code.startsWith('CAPACITY')).length;
   const term = semester === 'S1' ? '1.er semestre' : '2.º semestre';
   const today = todayUtc();
   const moment = courseMoment(state, today);
@@ -100,11 +99,8 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
         </div>
         {findings.length > 0 && (
           <p className="rounded-lg border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
-            <strong>El PDF no se puede imprimir todavía para difusión.</strong>{' '}
-            {overCapacity === findings.length
-              ? `${overCapacity} clases superan el aforo del aula según la matrícula registrada o estimada.`
-              : `Hay ${findings.length} incumplimientos en los controles, ${overCapacity} de ellos de aforo.`}{' '}
-            <button type="button" onClick={() => onNavigate('data')} className="underline font-semibold min-h-6">Revisar matrícula en «Excel y respaldo», opciones avanzadas</button>
+            <strong>{findings.length === 1 ? 'Hay 1 incidencia en el horario.' : `Hay ${findings.length} incidencias en el horario.`}</strong>{' '}
+            <button type="button" onClick={() => onNavigate('conflicts')} className="underline font-semibold min-h-6">Ver incidencias</button>
           </p>
         )}
       </section>

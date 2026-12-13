@@ -48,7 +48,7 @@ export function weeklyQuality(state:AppState,semester:SemesterId){
  * as a proven improvement. Equal observed coverage is not curricular completeness. */
 export function compareWeeklyQuality(a:AppState,b:AppState,semester:SemesterId){
  const before=weeklyQuality(a,semester),after=weeklyQuality(b,semester);
- const catalogues=['config','degrees','courses','rooms','professors','subjects','sharedAttendance'] as const;
+ const catalogues=['config','degrees','courses','rooms','professors','subjects'] as const;
  const sameContext=catalogues.every(k=>JSON.stringify(a[k])===JSON.stringify(b[k]));
  const sameCoverage=JSON.stringify(before.coverage)===JSON.stringify(after.coverage);
  const sameExclusions=before.excludedGroupShifts===after.excludedGroupShifts&&before.assessedGroupShifts===after.assessedGroupShifts;

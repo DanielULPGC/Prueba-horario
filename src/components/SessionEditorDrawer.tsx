@@ -570,7 +570,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
                 >
                   {state.rooms.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.name} — {r.building} ({ROOM_TYPE_LABELS[r.type]} · {r.capacity} pl.)
+                      {r.name} — {r.building} ({ROOM_TYPE_LABELS[r.type]}{r.capacity ? ` · ${r.capacity} plazas` : ''})
                     </option>
                   ))}
                 </select>
