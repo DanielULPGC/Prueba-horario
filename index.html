@@ -3,6 +3,27 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <script>
+      // Si la aplicación no arranca, se explica en pantalla en lugar de dejarla en blanco.
+      (function () {
+        var detalle = '';
+        function mostrar() {
+          var ayuda = document.getElementById('arranque-ayuda');
+          if (!ayuda) return;
+          ayuda.hidden = false;
+          document.getElementById('arranque-enlace').href = '?recarga=' + Date.now();
+          document.getElementById('arranque-detalle').textContent = detalle;
+        }
+        addEventListener('error', function (e) {
+          var t = e.target;
+          if (t && t.tagName === 'SCRIPT') detalle = 'No se pudo descargar ' + t.src.split('/').pop();
+          else if (e.message) detalle = e.message;
+          else return;
+          mostrar();
+        }, true);
+        setTimeout(mostrar, 10000);
+      })();
+    </script>
     <title>Gestor Horario eDUC — Planificación Automatizada de Horarios</title>
     <meta
       name="description"
@@ -23,7 +44,16 @@
     />
   </head>
   <body class="bg-slate-50 text-slate-900 antialiased selection:bg-[#005A8C]/15 selection:text-[#005A8C]">
-    <div id="root"></div>
+    <div id="root">
+      <div style="max-width: 28rem; margin: 20vh auto; padding: 1.5rem; text-align: center; font-family: system-ui, sans-serif">
+        <p>Cargando el gestor de horarios…</p>
+        <div id="arranque-ayuda" hidden>
+          <p><strong>La aplicación no ha arrancado.</strong> Lo guardado en este navegador no se borra.</p>
+          <p><a id="arranque-enlace" href="?recarga" style="color: #005a8c; text-decoration: underline; font-weight: 600">Volver a cargar</a></p>
+          <p id="arranque-detalle" style="font-size: 0.8rem; color: #475569"></p>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
