@@ -14,10 +14,11 @@ const saveHeader=(name:string,header:readonly string[])=>save(name,new Blob(['�
 const ADVANCED:Record<keyof typeof TEACHER_HEADERS,string>={teachers:'docentes',assignments:'encargo',availability:'disponibilidad'};
 const button='border border-slate-300 rounded-lg px-3 py-2 bg-white';
 
-export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead}:{state:AppState;onCommit:(p:TeacherImportPreview)=>void;incoming?:File|null;onIncomingRead?:()=>void}){
+export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead,canUndo,onUndo,onClearAll}:{state:AppState;onCommit:(p:TeacherImportPreview)=>boolean|void;incoming?:File|null;onIncomingRead?:()=>void;canUndo?:boolean;onUndo?:()=>void;onClearAll?:()=>void}){
   const picker=useRef<HTMLInputElement>(null);
   const [fileNames,setFileNames]=useState(''),[preview,setPreview]=useState<TeacherImportPreview|null>(null);
   const [busy,setBusy]=useState(false),[error,setError]=useState(''),[degree,setDegree]=useState('');
+  const [done,setDone]=useState('');
 
   async function template(){
     setError('');
@@ -31,7 +32,7 @@ export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead}:{sta
 
   async function run(selected:File[]){
     if(!selected.length)return;
-    setBusy(true);setError('');setPreview(null);setFileNames(selected.map(f=>f.name).join(', '));
+    setBusy(true);setError('');setDone('');setPreview(null);setFileNames(selected.map(f=>f.name).join(', '));
     try{
       if(selected.length>10||selected.some(f=>f.size>1024*1024))throw Error('Seleccione de 1 a 10 archivos de hasta 1 MiB cada uno.');
       const tables:TeacherTable[]=[];
@@ -76,18 +77,27 @@ export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead}:{sta
     </div>
     </details>
     {error&&<p role="alert" className="text-red-700">{error}</p>}
+    {done&&<p role="status" className="text-sm font-semibold text-emerald-800">{done} Si fue un error, use «Deshacer» en la barra superior o en el aviso.</p>}
     {preview&&<div aria-live="polite" className="space-y-2">
       <p className="font-semibold">Filas con datos: {preview.rows} · Docentes nuevos: {preview.newTeachers} · Asignaturas: {preview.assignments.length} · Sesiones con docente: {preview.changedSessions} · Franjas de disponibilidad: {preview.newAvailability}</p>
       {skipped>0&&<div className="text-red-700 text-sm"><p className="font-semibold">{skipped} {skipped===1?'fila con error, que no se importa':'filas con error, que no se importan'}:</p>{preview.errors.slice(0,100).map((x,i)=><p key={i}>{x}</p>)}</div>}
       {preview.warnings.length>0&&<details className="text-sm" open={preview.warnings.length<6}><summary className="cursor-pointer">{preview.warnings.length} {preview.warnings.length===1?'aviso (no impide importar)':'avisos (no impiden importar)'}</summary>{preview.warnings.slice(0,100).map((x,i)=><p key={i}>{x}</p>)}</details>}
       {preview.candidate===preview.base&&!skipped&&<p className="text-sm font-semibold">No hay nada nuevo que importar: este profesorado ya está registrado.</p>}
-      <button type="button" className="bg-sky-800 text-white rounded-lg px-3 py-2 disabled:opacity-40" disabled={!teacherImportCanApply(preview,state)} onClick={()=>{if(confirm(skipped?`¿Importar lo correcto y omitir ${skipped} filas con error?`:'¿Importar el profesorado?')){onCommit(preview);setPreview(null);}}}>Importar</button>
+      <button type="button" className="bg-sky-800 text-white rounded-lg px-3 py-2 disabled:opacity-40" disabled={!teacherImportCanApply(preview,state)} onClick={()=>{if(confirm(skipped?`¿Importar lo correcto y omitir ${skipped} filas con error?`:'¿Importar el profesorado?')){if(onCommit(preview)!==false){setDone(`Importado: ${preview.newTeachers} docentes nuevos y ${preview.assignments.length} asignaturas con profesorado.`);setPreview(null);}}}}>Importar</button>
       {preview.newTeacherNames.length>0&&<details className="text-sm" open={preview.newTeacherNames.length<12}><summary className="cursor-pointer">Docentes nuevos: {preview.newTeacherNames.length} (compruebe que no haya duplicados)</summary><p>{preview.newTeacherNames.join(', ')}.</p></details>}
       {preview.assignments.length>0&&<details className="text-sm" open={preview.assignments.length<12}><summary className="cursor-pointer">Profesorado por asignatura y grupo ({preview.assignments.length})</summary>
         <ul>{preview.assignments.slice(0,100).map(a=><li key={a.offerId}>{a.semester} · {a.name} · {a.group}: <strong>{a.teachers.join(' / ')}</strong></li>)}</ul>
         {preview.assignments.length>100&&<p className="text-xs">Se muestran 100 de {preview.assignments.length}; se aplican todas.</p>}
       </details>}
     </div>}
+    <details className="text-sm"><summary className="cursor-pointer">¿Se ha equivocado? Deshacer o quitar el profesorado</summary>
+      <p className="my-2">«Deshacer» revierte el último cambio de la aplicación, sea cual sea, y vale hasta que se recargue la página. Si el lote era erróneo y ya no se puede deshacer, puede quitar todo el profesorado y empezar de nuevo; el resto del horario no cambia.</p>
+      <div className="flex flex-wrap gap-2">
+        <button type="button" className={button+' disabled:opacity-40'} disabled={!canUndo||!onUndo} onClick={()=>{onUndo?.();setDone('');}}>Deshacer el último cambio</button>
+        <button type="button" className="border border-red-300 text-red-800 rounded-lg px-3 py-2 bg-white disabled:opacity-40" disabled={!state.professors.length||!onClearAll}
+          onClick={()=>{if(confirm(`¿Quitar a los ${state.professors.length} docentes registrados y todos los equipos docentes? Las asignaturas y las sesiones se conservan sin docente. Podrá deshacerlo hasta recargar la página.`)){onClearAll?.();setPreview(null);setDone('');}}}>Quitar todo el profesorado ({state.professors.length})</button>
+      </div>
+    </details>
     <details className="text-sm"><summary className="cursor-pointer">Disponibilidad horaria y formato avanzado</summary>
       <p className="my-2">Cabeceras para cargar por separado los datos de docentes, el encargo y la disponibilidad.</p>
       <div className="flex flex-wrap gap-2">{(Object.keys(TEACHER_HEADERS) as (keyof typeof TEACHER_HEADERS)[]).map(k=><button type="button" key={k} className={button} onClick={()=>saveHeader(`educ_${k}.csv`,TEACHER_HEADERS[k])}>Plantilla {ADVANCED[k]}</button>)}</div>

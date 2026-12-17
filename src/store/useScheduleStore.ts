@@ -1,4 +1,4 @@
-import { teamOf } from '../engine/teachingTeam';
+import { teamOf, withoutAllProfessors } from '../engine/teachingTeam';
 import {applyGenericImportIfCurrent} from '../engine/importAdmission';
 import type {ParsedImportPreview} from '../utils/excelCsv';
 import {createScenario, decodeScenarios, scenarioCandidate, guardedWrite} from '../engine/scenarios';
@@ -898,6 +898,8 @@ export function useScheduleStore() {
     return extra.length ? persistScenarios([...scenarioRef.current, ...extra]) : true;
   }, [persistScenarios]);
 
+  const clearProfessors = useCallback(() => commit((prev) => (prev.professors.length ? withoutAllProfessors(prev) : prev)), [commit]);
+
   const updatePeriodDates = useCallback(() => commit((prev) => syncDates(prev, prev, 'outdated')), [commit]);
 
   const resetToSeed = useCallback(() => {
@@ -908,6 +910,8 @@ export function useScheduleStore() {
     state,
     canUndo: past.length > 0,
     canRedo: future.length > 0,
+    undoDepth: past.length,
+    redoDepth: future.length,
     scenarios,
     storageWarning: [storageWarning,scenarioWarning].filter(Boolean).join(" · ") || null,
     recoveryRaw: initial.original,
@@ -927,6 +931,7 @@ export function useScheduleStore() {
     deleteRoom,
     upsertProfessor,
     deleteProfessor,
+    clearProfessors,
     upsertSubject,
     deleteSubject,
     upsertSession,

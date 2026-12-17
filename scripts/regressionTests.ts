@@ -28,6 +28,7 @@ import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncD
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
 import { zipSync, strToU8 } from 'fflate';
 import { docxSheets } from '../src/utils/docxReader';
+import { withoutAllProfessors, teamOf } from '../src/engine/teachingTeam';
 
 interface TestResult {
   name: string;
@@ -913,6 +914,26 @@ runTest('Word «Equipo docente»: por código, equipos con saltos de línea, sin
   const wrongDegree = docxSheets(docxOf(body('2026-2027', 'Grado en Cosas Raras')), 'e.docx').map((x) => ({ name: `e.docx · ${x.sheet}`, rows: x.data }));
   assert.equal(previewTeacherImport(s, wrongDegree).candidate, s, 'titulación desconocida: no cambia nada');
   return 'equipo de 2 y 1, sin correos';
+});
+
+runTest('Quitar todo el profesorado: conserva el horario, valida y la reimportación lo restaura', () => {
+  const s = createSeedState();
+  const offer = s.subjects.find((o) => !o.sharedOfferKey && s.sessions.some((x) => x.subjectId === o.id))!;
+  const withTeam = previewTeacherImport(s, [{ name: 'a', rows: [['oferta_id', 'docente'], [offer.id, 'Ana Ficticia / Luis Inventado']] }]).candidate;
+  assert.ok(withTeam.professors.length === 2 && teamOf(withTeam.subjects.find((o) => o.id === offer.id)).length === 2);
+  const assigned = { ...withTeam, sessions: withTeam.sessions.map((x) => (x.subjectId === offer.id ? { ...x, professorId: withTeam.professors[0].id } : x)) };
+  const cleared = withoutAllProfessors(assigned);
+  assert.equal(cleared.professors.length, 0);
+  assert.ok(cleared.subjects.every((o) => teamOf(o).length === 0), 'sin equipos ni titulares');
+  assert.ok(cleared.sessions.every((x) => !x.professorId), 'sin docente en las sesiones');
+  assert.equal(cleared.sessions.length, assigned.sessions.length, 'no se pierde ninguna sesión');
+  assert.equal(cleared.subjects.length, assigned.subjects.length, 'no se pierde ninguna asignatura');
+  assert.ok(validateState(cleared).valid, 'el estado sigue siendo válido');
+  assert.equal(detectConflicts(cleared, offer.semesterId).filter((c) => c.type === 'professor_subject_mismatch').length, 0);
+  const again = previewTeacherImport(cleared, [{ name: 'a', rows: [['oferta_id', 'docente'], [offer.id, 'Ana Ficticia / Luis Inventado']] }]);
+  assert.equal(again.newTeachers, 2, 'se puede empezar de nuevo');
+  assert.deepEqual(withoutAllProfessors(s), s, 'sin docentes, no cambia nada');
+  return 'vaciado, válido y reimportable';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

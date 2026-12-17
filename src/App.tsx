@@ -25,11 +25,14 @@ import {
   FileText,
   GraduationCap,
   Menu,
+  Redo2,
   Sparkles,
+  Undo2,
   Users,
   X,
   Home,
 } from 'lucide-react';
+import { teamOf } from './engine/teachingTeam';
 import { useScheduleStore } from './store/useScheduleStore';
 import { detectConflicts } from './engine/conflictDetector';
 import { generateAutomatedSchedule } from './engine/schedulerSolver';
@@ -135,11 +138,33 @@ export default function App() {
   const workerRef = useRef<Worker | null>(null);
   const draftReservations = useRef('[]');
 
-  const showToast = (msg: string) => {
+  const [toastUndo, setToastUndo] = useState(false);
+  const [toastId, setToastId] = useState(0);
+  const toastDepth = useRef(-1);
+  // Con «Deshacer» a la vista, el aviso dura más: es el margen para corregir un error.
+  const showToast = (msg: string, withUndo = false) => {
     setToastMessage(msg);
+    setToastUndo(withUndo);
+    setToastId((n) => n + 1);
     window.setTimeout(() => {
       setToastMessage((prev) => (prev === msg ? null : prev));
-    }, 3800);
+    }, withUndo ? 9000 : 3800);
+  };
+  // El «Deshacer» del aviso vale solo para el cambio que lo originó: si luego cambia otra cosa, el aviso se retira
+  // para que nadie deshaga por error un cambio distinto del que describe.
+  useEffect(() => { toastDepth.current = store.undoDepth; }, [toastId]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (toastUndo && store.undoDepth !== toastDepth.current) { setToastUndo(false); setToastMessage(null); }
+  }, [store.undoDepth]); // eslint-disable-line react-hooks/exhaustive-deps
+  const doUndo = () => {
+    if (!store.canUndo || isSolverRunning) return;
+    store.undo();
+    showToast('Cambio deshecho.');
+  };
+  const doRedo = () => {
+    if (!store.canRedo || isSolverRunning) return;
+    store.redo();
+    showToast('Cambio rehecho.');
   };
 
   useEffect(() => { window.scrollTo(0, 0); }, [activeNav]);
@@ -155,6 +180,23 @@ export default function App() {
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, []);
+
+  // Ctrl/Cmd + Z deshace y Ctrl/Cmd + Mayús + Z (o Ctrl + Y) rehace, salvo al escribir en un campo
+  // o con un diálogo abierto: allí manda el deshacer propio del campo.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.altKey) return;
+      const key = e.key.toLowerCase();
+      if (key !== 'z' && key !== 'y') return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(el.tagName))) return;
+      if (document.querySelector('[role="dialog"],[aria-modal="true"]')) return;
+      e.preventDefault();
+      if (key === 'y' || e.shiftKey) doRedo(); else doUndo();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  });
 
   // Terminate any active background worker on unmount
   useEffect(() => {
@@ -569,6 +611,30 @@ export default function App() {
           </div>
 
           <div className="flex items-center gap-2.5 shrink-0">
+            <div className="flex items-center gap-1" role="group" aria-label="Historial de cambios">
+              <button
+                type="button"
+                onClick={doUndo}
+                disabled={!store.canUndo || isSolverRunning}
+                title={store.canUndo ? `Deshacer el último cambio (Ctrl+Z). Hasta ${store.undoDepth} disponibles` : 'No hay cambios que deshacer'}
+                aria-label="Deshacer"
+                className="inline-flex items-center gap-1.5 min-h-9 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white"
+              >
+                <Undo2 className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden lg:inline">Deshacer</span>
+              </button>
+              <button
+                type="button"
+                onClick={doRedo}
+                disabled={!store.canRedo || isSolverRunning}
+                title={store.canRedo ? 'Rehacer el cambio deshecho (Ctrl+Mayús+Z)' : 'No hay cambios que rehacer'}
+                aria-label="Rehacer"
+                className="inline-flex items-center gap-1.5 min-h-9 px-2.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 rounded-lg hover:bg-slate-50 disabled:opacity-40 disabled:hover:bg-white"
+              >
+                <Redo2 className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden lg:inline">Rehacer</span>
+              </button>
+            </div>
             <button
               type="button"
               onClick={() => setActiveNav('pdf')}
@@ -705,7 +771,7 @@ export default function App() {
               </div>
             }
           >
-            {activeNav === 'professors' && <TeacherImportPanel state={state} incoming={teacherFile} onIncomingRead={()=>setTeacherFile(null)} onCommit={p=>{if(teacherImportCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Lote docente incorporado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
+            {activeNav === 'professors' && <TeacherImportPanel state={state} incoming={teacherFile} onIncomingRead={()=>setTeacherFile(null)} onCommit={p=>{if(teacherImportCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Lote docente incorporado.',true);return true;}showToast('El horario ha cambiado; comprueba de nuevo.');return false;}} canUndo={store.canUndo&&!isSolverRunning} onUndo={doUndo} onClearAll={()=>{store.clearProfessors();showToast('Profesorado y equipos quitados.',true);}}/>}
             {activeNav === 'professors' && <TeacherPlanningPanel state={state} semester={semesterId} onSemester={setSemesterId} onCommit={p=>{if(teacherAssignmentCanApply(p,latestState.current)){store.applyDocumentary(p.candidate,p.base);showToast('Asignación solicitada. Puedes deshacerla.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
             {(activeNav === 'degrees' ||
               activeNav === 'subjects' ||
@@ -734,7 +800,7 @@ export default function App() {
                 onUpsertProfessor={(p) => {
                   store.upsertProfessor(p);
                 }}
-                onDeleteProfessor={store.deleteProfessor}
+                onDeleteProfessor={(id)=>{const prof=state.professors.find(x=>x.id===id);if(!prof)return;const subjects=state.subjects.filter(x=>teamOf(x).includes(id)).length;const sessions=state.sessions.filter(x=>x.professorId===id).length;if(!window.confirm(`¿Eliminar a ${prof.name}? Se quitará de ${subjects} asignatura(s) y de ${sessions} sesión(es). Podrá deshacerlo con «Deshacer».`))return;store.deleteProfessor(id);showToast(`${prof.name} eliminado/a.`,true);}}
                 onUpsertSubject={(s) => {
                   store.upsertSubject(s);
                   showToast('Asignatura guardada.');
@@ -873,6 +939,9 @@ export default function App() {
           className="no-print fixed bottom-5 right-5 z-50 bg-slate-900 text-white text-xs font-medium px-4 py-2.5 rounded-lg shadow-lg"
         >
           {toastMessage}
+          {toastUndo && store.canUndo && (
+            <button type="button" onClick={doUndo} className="ml-3 underline font-semibold min-h-6">Deshacer</button>
+          )}
         </div>
       )}
     </div>

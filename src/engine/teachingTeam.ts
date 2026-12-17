@@ -17,3 +17,18 @@ export function teacherLabel(session:ScheduledSession,subject:Subject|undefined,
   if(single)return single.name;
   return teamOf(subject).map(id=>professors.get(id)?.name).filter(Boolean).join(' / ');
 }
+
+/** Estado sin ningún docente: quita personas, equipos y atribuciones, y deja intacto el resto del horario. */
+export function withoutAllProfessors<T extends {professors:Professor[];subjects:Subject[];sessions:ScheduledSession[]}>(state:T):T{
+  return {
+    ...state,
+    professors:[],
+    subjects:state.subjects.map(s=>{
+      if(!s.professorId&&!s.teamIds&&!s.professorByKind)return s;
+      const {teamIds:_teams,professorByKind:_kinds,...rest}=s;
+      void _teams;void _kinds;
+      return {...rest,professorId:''} as Subject;
+    }),
+    sessions:state.sessions.map(x=>x.professorId?{...x,professorId:''}:x),
+  };
+}

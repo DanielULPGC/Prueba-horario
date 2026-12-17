@@ -2135,7 +2135,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     >
                       {prof.name}
                     </div>
-                    <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                    <div className="text-[11px] text-slate-600 truncate mt-0.5">
                       {prof.department}
                     </div>
                   </div>
@@ -2295,14 +2295,14 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                     {subs.map((s) => {
                       const crs = state.courses.find((c) => c.id === s.courseId);
                       return (
-                        <li key={s.id} className="py-2 flex items-center justify-between gap-3">
+                        <li key={s.id} className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
                           <span className="font-medium text-slate-800">
                             {s.code && (
                               <span className="font-mono text-slate-500 mr-1.5">{s.code}</span>
                             )}
                             {s.name}
                           </span>
-                          <span className="text-slate-500 whitespace-nowrap shrink-0">
+                          <span className="text-slate-500 sm:whitespace-nowrap sm:shrink-0">
                             {crs?.fullTitle} · <span className="font-mono">{s.semesterId}</span>
                           </span>
                         </li>
