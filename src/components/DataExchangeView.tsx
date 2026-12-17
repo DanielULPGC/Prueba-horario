@@ -78,6 +78,11 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
     setPreview(null);setCandidate(null);setPreviewBase(null);
     try {
       // Los listados de profesorado van a su sitio: la pantalla Docentes.
+      // Word solo sirve para profesorado: se envía allí, donde se explica cualquier problema del documento.
+      if (/\.docx$/i.test(file.name)) {
+        if (request === parseRequest.current) onTeacherFile(file);
+        return;
+      }
       if (file.size <= 1024 * 1024 && await readWorkbook(file).then(isTeacherFile).catch(() => false)) {
         if (request === parseRequest.current) onTeacherFile(file);
         return;
@@ -94,7 +99,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
       setParseError(
         err instanceof Error
           ? err.message
-          : 'No se pudo leer el archivo seleccionado. Verifica que sea .xlsx, .xls o .csv válido.'
+          : 'No se pudo leer el archivo seleccionado. Verifica que sea .xlsx, .xls o .csv válido (los .docx solo se admiten para profesorado).'
       );
     } finally {
       e.target.value = '';
@@ -159,7 +164,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
 
   return (
     <div className="space-y-6">
-      <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv" onChange={handleSpreadsheetChange} className="hidden" />
+      <input ref={fileInputRef} type="file" accept=".xlsx,.xls,.csv,.docx" onChange={handleSpreadsheetChange} className="hidden" />
 
       <section className="bg-white border border-slate-200 border-t-4 border-t-[#005A8C] rounded-xl p-5 sm:p-7 space-y-5" aria-labelledby="excel-title">
         <div>

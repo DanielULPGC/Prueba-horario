@@ -26,6 +26,8 @@ import { prepareGenericImport } from '../src/engine/importAdmission';
 import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
 import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncDates, weekShort } from '../src/engine/teachingDates';
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
+import { zipSync, strToU8 } from 'fflate';
+import { docxSheets } from '../src/utils/docxReader';
 
 interface TestResult {
   name: string;
@@ -824,6 +826,59 @@ runTest('Equipos docentes: varias personas, filas erroneas aparte y sin sustitui
   const mismatches = detectConflicts({ ...first.candidate, sessions: assigned }, offer.semesterId).filter((c) => c.type === 'professor_subject_mismatch');
   assert.equal(mismatches.length, 0);
   return 'equipo de 3';
+});
+
+// --- Word (.docx): documentos sintéticos generados aquí, sin datos reales ---
+const W = 'xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"';
+const wp = (t: string) => `<w:p><w:r><w:t xml:space="preserve">${t}</w:t></w:r></w:p>`;
+const wc = (t: string, extra = '') => `<w:tc><w:tcPr>${extra}</w:tcPr>${wp(t)}</w:tc>`;
+const wr = (cells: string[]) => `<w:tr>${cells.join('')}</w:tr>`;
+const docxOf = (body: string, extra: Record<string, Uint8Array> = {}, xmlPrefix = '') =>
+  zipSync({ '[Content_Types].xml': strToU8('<Types/>'), 'word/document.xml': strToU8(`${xmlPrefix}<w:document ${W}><w:body>${body}</w:body></w:document>`), ...extra });
+
+runTest('Word: tabla de profesorado, combinaciones, título, entidades y texto suelto', () => {
+  const body = wp('Profesorado 2026 (texto suelto, se ignora)')
+    + `<w:tbl>${wr([wc('Listado de equipos', '<w:gridSpan w:val="3"/>')])}`
+    + wr([wc('Asignatura'), wc('Grupo'), wc('Docente')])
+    + wr([wc('Didáctica &amp; Currículo', '<w:vMerge w:val="restart"/>'), wc('1'), wc('Ana Sintética')])
+    + wr([wc('', '<w:vMerge/>'), wc('2'), `<w:tc>${wp('Luis Ficticio')}${wp('Eva Inventada')}</w:tc>`])
+    + '</w:tbl>';
+  const sheets = docxSheets(docxOf(body), 'prueba.docx');
+  assert.equal(sheets.length, 1);
+  assert.deepEqual(sheets[0].data, [
+    ['Asignatura', 'Grupo', 'Docente'],
+    ['Didáctica & Currículo', '1', 'Ana Sintética'],
+    ['Didáctica & Currículo', '2', 'Luis Ficticio / Eva Inventada'],
+  ]);
+  const s = createSeedState();
+  const offer = s.subjects.find((o) => !o.sharedOfferKey && s.sessions.some((x) => x.subjectId === o.id))!;
+  const via = previewTeacherImport(s, [{ name: 'Word', rows: docxSheets(docxOf(
+    `<w:tbl>${wr([wc('oferta_id'), wc('docente')])}${wr([wc(offer.id), wc('Ana Sintética / Luis Ficticio')])}</w:tbl>`), 'e.docx')[0].data }]);
+  assert.equal(via.errors.length, 0);
+  assert.equal(via.candidate.subjects.find((o) => o.id === offer.id)!.teamIds!.length, 2);
+  return 'tabla, vMerge, título y equipo';
+});
+
+runTest('Word: rechaza macros, sin tablas, DTD, zip dañado, .doc antiguo y texto no zip', () => {
+  const ok = '<w:tbl><w:tr><w:tc><w:p><w:r><w:t>docente</w:t></w:r></w:p></w:tc></w:tr></w:tbl>';
+  const fails = (bytes: Uint8Array, re: RegExp) => assert.throws(() => docxSheets(bytes, 'x.docx'), re);
+  fails(docxOf(ok, { 'word/vbaProject.bin': strToU8('x') }), /macros/);
+  fails(docxOf(wp('solo texto')), /ninguna tabla/);
+  fails(docxOf(ok, {}, '<!DOCTYPE d [<!ENTITY e "x">]>'), /DTD/);
+  fails(docxOf(ok).slice(0, 40), /dañado|no es un documento/);
+  fails(new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]), /Word antiguo/);
+  fails(strToU8('hola'), /no es un documento Word/);
+  fails(zipSync({ 'otro.xml': strToU8('x') }), /document\.xml/);
+  fails(docxOf(`<w:tbl>${'<w:tr><w:tc><w:p><w:r><w:t>a</w:t></w:r></w:p></w:tc></w:tr>'.repeat(3001)}</w:tbl>`), /3000 filas/);
+  return '8 rechazos';
+});
+
+runTest('Word: bomba de descompresión acotada', () => {
+  const big = new Uint8Array(20 * 1024 * 1024).fill(32);
+  const zip = zipSync({ 'word/document.xml': big });
+  assert.ok(zip.length < 100 * 1024, 'el zip comprime mucho');
+  assert.throws(() => docxSheets(zip, 'b.docx'), /demasiado grande/);
+  return `${zip.length} bytes de zip, 20 MiB declarados`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

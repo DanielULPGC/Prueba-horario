@@ -54,10 +54,11 @@ export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead}:{sta
       <button type="button" className="inline-flex items-center gap-2 min-h-11 bg-sky-800 text-white font-semibold rounded-lg px-4 py-2 disabled:opacity-40" disabled={busy} onClick={()=>picker.current?.click()}>
         <Upload className="w-4 h-4" aria-hidden="true"/>{busy?'Comprobando…':'Subir listado de profesorado'}
       </button>
-      <input ref={picker} type="file" multiple accept=".xls,.xlsx,.csv" className="hidden" aria-label="Archivos de profesorado"
+      <input ref={picker} type="file" multiple accept=".xls,.xlsx,.csv,.docx" className="hidden" aria-label="Archivos de profesorado"
         onChange={e=>{const selected=Array.from(e.target.files??[]);e.target.value='';void run(selected);}}/>
-      <span className="text-sm text-slate-600">{fileNames||'Listado oficial (.xls) o plantilla (.xlsx, .csv). Puede elegir varios.'}</span>
+      <span className="text-sm text-slate-600">{fileNames||'Listado oficial (.xls), plantilla (.xlsx, .csv) o tabla en Word (.docx). Puede elegir varios.'}</span>
     </div>
+    <p className="text-sm text-slate-600">En Word, los datos deben ir en una <strong>tabla con fila de encabezado</strong> (por ejemplo: código, asignatura, grupo, semestre, docente). Se leen solo las tablas; el texto suelto, las imágenes y las macros se ignoran o se rechazan.</p>
     <p className="text-sm">Se muestra una vista previa; no se cambia nada hasta pulsar <strong>Importar</strong>.</p>
     <details className="text-sm"><summary className="cursor-pointer">Sin listado oficial: rellenar la plantilla</summary><ol className="list-decimal pl-5 space-y-1 my-2">
       <li>Descargue la plantilla: ya contiene todas las asignaturas.</li>
