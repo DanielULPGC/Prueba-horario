@@ -52,6 +52,42 @@ const firstAfter=(hits:Hit[],text:string,re:RegExp)=>{
  return m?hits.find(h=>h.pos>=m.index+m[0].length):undefined;
 };
 
+
+const DAYS=86400000;
+/** ¿Tiene sentido como periodo de clases de ese semestre? (Evita tomar, por ejemplo, un periodo de exámenes.) */
+export function semesterProblem(s:SemesterId,start:string,end:string):string|null{
+ const a=fromIso(start),b=fromIso(end);
+ if(!a||!b)return 'las fechas no son válidas';
+ const month=a.getUTCMonth();
+ if(s==='S1'?(month<7||month>9):(month>2))return `el inicio (${rangeLabel(start,start)}) no es el de un ${s==='S1'?'primer':'segundo'} semestre`;
+ const days=(b.getTime()-a.getTime())/DAYS;
+ if(days<98)return `solo dura ${Math.round(days/7)} semanas y no caben las ${TEACHING_WEEKS} semanas lectivas`;
+ if(days>200)return 'dura demasiado para ser un periodo de clases';
+ return null;
+}
+const EVAL_RE=/ordinari|extraordinari|especial|evaluaci|convocatoria|examen|recuperaci/;
+const RANGE_GAP=/^\s*(?:-|–|—|al?|hasta)\s*$/;
+
+/** Estrategia por tablas: intervalos «fecha - fecha» que empiezan donde empieza un semestre y no son de exámenes. */
+function semestersByRanges(text:string,base:number|null):ParsedCalendar['semesters']{
+ const hits=dates(text,base);
+ const ranges:{start:string;end:string}[]=[];
+ for(let i=0;i+1<hits.length;i++){
+  if(!RANGE_GAP.test(text.slice(hits[i].end,hits[i+1].pos)))continue;
+  if(EVAL_RE.test(text.slice(Math.max(0,hits[i].pos-60),hits[i].pos)))continue;
+  ranges.push({start:hits[i].iso,end:hits[i+1].iso});
+ }
+ const out:ParsedCalendar['semesters']={};
+ for(const s of ['S1','S2'] as const){
+  const ok=ranges.filter(r=>r.end>r.start&&semesterProblem(s,r.start,r.end)===null&&(base===null||r.start.slice(0,4)===String(s==='S1'?base:base+1)));
+  if(ok.length===0)continue;
+  const start=ok.map(r=>r.start).sort()[0];
+  const end=ok.filter(r=>r.start===start).map(r=>r.end).sort()[0];
+  out[s]={start,end};
+ }
+ return out;
+}
+
 export function parseOfficialCalendar(lines:string[]):ParsedCalendar{
  // Se quitan los paréntesis («Jornada de Acogida 1.º: 4 de septiembre») porque preceden a las fechas reales.
  const text=plain(lines.join(' ')).replace(/\([^)]*\)/g,' ').replace(/\s+/g,' ');
@@ -65,6 +101,8 @@ export function parseOfficialCalendar(lines:string[]):ParsedCalendar{
  const semesters:ParsedCalendar['semesters']={};
  headings.forEach((h,i)=>{
   if(semesters[h.s])return;
+  // «Ordinaria 1.er semestre 08.01 - 25.01» es una tabla de exámenes, no el periodo de clases.
+  if(EVAL_RE.test(text.slice(Math.max(0,h.from-50),h.from)))return;
   let stop=Math.min(text.length,h.to+420);
   const next=headings[i+1];if(next)stop=Math.min(stop,next.from);
   const rest=text.slice(h.to,stop),cut=CUT_RE.exec(rest);
@@ -77,8 +115,16 @@ export function parseOfficialCalendar(lines:string[]):ParsedCalendar{
   const end=labelled?.iso&&labelled.iso>start.iso?labelled.iso:later[0];
   if(!end)return;
   if(!labelled&&later.length<2)notes.push(`${h.s==='S1'?'Primer':'Segundo'} semestre: solo se encontró una fecha de fin; se ha tomado como fin de las clases. Compruébela.`);
+  if(semesterProblem(h.s,start.iso,end))return;
   semesters[h.s]={start:start.iso,end};
  });
+ // Si por la maquetación del PDF el título queda lejos de sus fechas, se buscan los intervalos directamente.
+ const byRanges=semestersByRanges(text,base);
+ for(const s of ['S1','S2'] as const){
+  const a=semesters[s],b=byRanges[s];
+  if(!a&&b){semesters[s]=b;notes.push(`${s==='S1'?'Primer':'Segundo'} semestre: las fechas se han localizado por su formato, sin el título. Compruébelas.`);}
+  else if(a&&b&&(a.start!==b.start||a.end!==b.end))notes.push(`${s==='S1'?'Primer':'Segundo'} semestre: el PDF admite otra lectura (${rangeLabel(b.start,b.end)}). Compruebe cuál es el periodo de clases.`);
+ }
 
  const periods:ParsedCalendar['periods']=[];
  const seen=new Set<string>();
@@ -128,7 +174,8 @@ export function planCalendarImport(state:AppState,parsed:ParsedCalendar):Calenda
  for(const s of ['S1','S2'] as const){
   const found=parsed.semesters[s];
   if(found){
-   const r=semesterRangeText(year,s,found.start,found.end);
+   const problem=semesterProblem(s,found.start,found.end);
+   const r=problem?{error:`no se aplica porque ${problem}.`}:semesterRangeText(year,s,found.start,found.end);
    if('error' in r)errors.push(`${s==='S1'?'Primer':'Segundo'} semestre (${found.start} a ${found.end}): ${r.error}`);
    else{
     const previous=state.config.semesters[s].dateRange;

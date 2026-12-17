@@ -1013,6 +1013,31 @@ runTest('Lector de PDF: ordena el texto por líneas y la copia de pdf.js no se h
   return 'líneas ordenadas; 3 ficheros de pdf.js con la huella auditada (pdfjs-dist 6.5.438)';
 });
 
+runTest('Calendario oficial: no confunde la tabla de exámenes con el periodo de clases', () => {
+  // Fallo real observado: «Ordinaria 1er semestre 08.01 - 25.01» se leyó como el primer semestre.
+  const examenes = [
+    'Ordinaria 1er semestre 08.01.2031 - 24.01.2031', 'Ordinaria 2º semestre 26.05.2031 - 10.06.2031',
+    'Extraordinaria 1er semestre 20.06.2031 - 04.07.2031',
+  ];
+  const baseText = ['CALENDARIO ACADÉMICO 2030/2031', 'Grados'];
+  const dentro = [...baseText, 'PRIMER SEMESTRE', 'SEGUNDO SEMESTRE 03.02.2031 - 10.06.2031 03.02.2031 - 23.05.2031', ...examenes];
+  const fechasAntes = [...baseText, '09.09.2030 - 24.01.2031', '09.09.2030 - 20.12.2030', 'PRIMER SEMESTRE', '03.02.2031 - 10.06.2031', '03.02.2031 - 23.05.2031', 'SEGUNDO SEMESTRE', ...examenes];
+  for (const lines of [dentro, fechasAntes]) {
+    const parsed = parseOfficialCalendar(lines);
+    assert.notDeepEqual(parsed.semesters.S1, { start: '2031-01-08', end: '2031-01-24' }, 'no debe tomar los exámenes');
+    assert.deepEqual(parsed.semesters.S2, { start: '2031-02-03', end: '2031-05-23' });
+  }
+  assert.deepEqual(parseOfficialCalendar(fechasAntes).semesters.S1, { start: '2030-09-09', end: '2030-12-20' });
+  assert.equal(parseOfficialCalendar(dentro).semesters.S1, undefined, 'sin fechas fiables no se inventa el primer semestre');
+  // Una lectura implausible nunca llega a aplicarse.
+  const base = structuredClone(createSeedState());
+  base.config.academicYear = '2030-2031';
+  const plan = planCalendarImport(base, { academicYear: '2030-2031', semesters: { S1: { start: '2031-01-08', end: '2031-01-24' } }, periods: [], notes: [] });
+  assert.equal(plan.patch, null);
+  assert.match(plan.errors[0], /no se aplica/);
+  return 'exámenes ignorados, lectura por formato y semestres implausibles bloqueados';
+});
+
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
 let failed = 0;
 for (const r of results) {
