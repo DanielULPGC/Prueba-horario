@@ -89,23 +89,27 @@ function semestersByRanges(text:string,base:number|null):ParsedCalendar['semeste
 }
 
 export function parseOfficialCalendar(lines:string[]):ParsedCalendar{
- // Se quitan los paréntesis («Jornada de Acogida 1.º: 4 de septiembre») porque preceden a las fechas reales.
- const text=plain(lines.join(' ')).replace(/\([^)]*\)/g,' ').replace(/\s+/g,' ');
+ // Se quitan los paréntesis sin fechas numéricas («Jornada de Acogida: 4 de septiembre»). Los que traen fechas
+ // dd.mm.aaaa se conservan: en el PDF real el texto de dos columnas se entrelaza y una fecha puede quedar dentro.
+ const text=plain(lines.join(' ')).replace(/\([^)]*\)/g,m=>/\d{1,2}[./]\d{1,2}[./]\d{4}/.test(m)?m:' ').replace(/\s+/g,' ');
+ // Solo la primera tabla de semestres (Grados): antes de su «calendario de evaluaciones» y de los másteres.
+ const cutAt=text.search(/calendario de evaluaciones/);
+ const sem=cutAt>0?text.slice(0,cutAt):text;
  const academicYear=academicYearOf(text);
  const base=academicYear?baseYearOf(academicYear):null;
  const notes:string[]=[];
  const headings=[
-  ...[...text.matchAll(S1_RE)].map(m=>({s:'S1' as SemesterId,from:m.index??0,to:(m.index??0)+m[0].length})),
-  ...[...text.matchAll(S2_RE)].map(m=>({s:'S2' as SemesterId,from:m.index??0,to:(m.index??0)+m[0].length})),
+  ...[...sem.matchAll(S1_RE)].map(m=>({s:'S1' as SemesterId,from:m.index??0,to:(m.index??0)+m[0].length})),
+  ...[...sem.matchAll(S2_RE)].map(m=>({s:'S2' as SemesterId,from:m.index??0,to:(m.index??0)+m[0].length})),
  ].sort((a,b)=>a.from-b.from);
  const semesters:ParsedCalendar['semesters']={};
  headings.forEach((h,i)=>{
   if(semesters[h.s])return;
   // «Ordinaria 1.er semestre 08.01 - 25.01» es una tabla de exámenes, no el periodo de clases.
-  if(EVAL_RE.test(text.slice(Math.max(0,h.from-50),h.from)))return;
-  let stop=Math.min(text.length,h.to+420);
+  if(EVAL_RE.test(sem.slice(Math.max(0,h.from-50),h.from)))return;
+  let stop=Math.min(sem.length,h.to+420);
   const next=headings[i+1];if(next)stop=Math.min(stop,next.from);
-  const rest=text.slice(h.to,stop),cut=CUT_RE.exec(rest);
+  const rest=sem.slice(h.to,stop),cut=CUT_RE.exec(rest);
   const seg=cut?rest.slice(0,cut.index):rest;
   const found=dates(seg,base);
   if(found.length<2)return;
@@ -119,7 +123,7 @@ export function parseOfficialCalendar(lines:string[]):ParsedCalendar{
   semesters[h.s]={start:start.iso,end};
  });
  // Si por la maquetación del PDF el título queda lejos de sus fechas, se buscan los intervalos directamente.
- const byRanges=semestersByRanges(text,base);
+ const byRanges=semestersByRanges(sem,base);
  for(const s of ['S1','S2'] as const){
   const a=semesters[s],b=byRanges[s];
   if(!a&&b){semesters[s]=b;notes.push(`${s==='S1'?'Primer':'Segundo'} semestre: las fechas se han localizado por su formato, sin el título. Compruébelas.`);}

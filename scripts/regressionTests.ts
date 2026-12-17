@@ -1038,6 +1038,29 @@ runTest('Calendario oficial: no confunde la tabla de exámenes con el periodo de
   return 'exámenes ignorados, lectura por formato y semestres implausibles bloqueados';
 });
 
+runTest('Calendario oficial: maquetación entrelazada del PDF real (paréntesis con fechas, exámenes y másteres)', () => {
+  // Reproduce el orden de líneas que entrega pdf.js con el PDF oficial, con fechas de un curso ficticio.
+  const lines = [
+    'CALENDARIO ACADÉMICO 2030/2031', 'Grados', 'SEMESTRE PERIODO DE CLASES', '09.09.2030 - 24.01.2031',
+    'Primer (ver calendario cada titulación, ya que puede haber adaptaciones, 09.09.2030 - 20.12.2030',
+    'semestre los centros podrían programar jornadas de acogida antes del día 9 de', 'septiembre)',
+    '03.02.2031 - 23.05.2031', 'Segundo 03.02.2031 - 10.06.2031', '(ver calendario de cada titulación, ya que puede haber',
+    '(ver calendario de cada titulación, ya que puede haber adaptaciones, comenzando desde el 27.01 y/o finalizando',
+    'semestre adaptaciones, comenzando desde el 26.01 y/o finalizando el 15.05)',
+    'CALENDARIO DE EVALUACIONES Y FIRMA DE ACTAS', 'Especial TODAS 15.09.2030 - 20.11.2030 01.12.2030',
+    '1 er semestre 08.01.2031 - 24.01.2031 05.02.2031', 'Ordinaria', '1 er semestre', '03.11.2030 - 26.02.2031', '08.03.2031 - 03.09.2031',
+    'SIN ACTIVIDAD NAVIDAD 23.12.2030 - 07.01.2031, ambos inclusive.', 'ACADÉMICA SEMANA SANTA 14.04.2031 - 20.04.2031. Martes de Carnaval: 04.03.2031',
+    'FIESTAS Según calendario oficial de fiestas nacionales y locales publicado: BOE y BOC.', 'VERANO 01.08.2031 - 31.08.2031, ambos inclusive',
+    'Másteres', 'Primer 29.09.2030 - 07.02.2031', 'semestre 29.09.2030 - 23.01.2031',
+    'NAVIDAD 23.12.2030 - 07.01.2031, ambos inclusive.', 'SEMANA SANTA 14.04.2031 - 20.04.2031. Martes de Carnaval: 04.03.2031',
+  ];
+  const parsed = parseOfficialCalendar(lines);
+  assert.deepEqual(parsed.semesters.S1, { start: '2030-09-09', end: '2030-12-20' }, 'fin de clases, no fin del semestre ni exámenes');
+  assert.deepEqual(parsed.semesters.S2, { start: '2031-02-03', end: '2031-05-23' });
+  assert.equal(parsed.periods.length, 3, 'los periodos repetidos en cada sección se cuentan una vez');
+  return 'primer semestre 9-sep a 20-dic, segundo 3-feb a 23-may';
+});
+
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
 let failed = 0;
 for (const r of results) {
