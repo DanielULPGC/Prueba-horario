@@ -28,6 +28,10 @@ import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncD
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
 import { zipSync, strToU8 } from 'fflate';
 import { docxSheets } from '../src/utils/docxReader';
+import { parseOfficialCalendar, planCalendarImport } from '../src/engine/officialCalendar';
+import { linesFromItems } from '../src/utils/pdfText';
+import { createHash } from 'node:crypto';
+import { readFileSync } from 'node:fs';
 import { withoutAllProfessors, teamOf } from '../src/engine/teachingTeam';
 
 interface TestResult {
@@ -934,6 +938,79 @@ runTest('Quitar todo el profesorado: conserva el horario, valida y la reimportac
   assert.equal(again.newTeachers, 2, 'se puede empezar de nuevo');
   assert.deepEqual(withoutAllProfessors(s), s, 'sin docentes, no cambia nada');
   return 'vaciado, válido y reimportable';
+});
+
+runTest('Calendario oficial: lee el PDF en dos maquetaciones, no inventa festivos y se aplica de una vez', () => {
+  // Textos sintéticos con un curso ficticio (2030-2031): no son datos oficiales.
+  const tabla = [
+    'CALENDARIO ACADÉMICO 2030/2031', 'Grados',
+    'PRIMER SEMESTRE 09.09.2030 - 24.01.2031 09.09.2030 - 20.12.2030',
+    'SEGUNDO SEMESTRE 03.02.2031 - 10.06.2031 03.02.2031 - 23.05.2031',
+    'NAVIDAD Del 23 de diciembre de 2030 al 7 de enero del 2031',
+    'SEMANA SANTA 14.04.2031 - 20.04.2031', 'Martes de Carnaval 04.03.2031',
+    'VERANO 01.08.2031 - 31.08.2031', 'FIESTAS: según el calendario oficial de fiestas nacionales y locales (BOE y BOC)',
+  ];
+  const facultad = [
+    'CALENDARIO ACADÉMICO 2030-2031', 'PRIMER SEMESTRE',
+    'COMIENZO DEL SEMESTRE (Jornada de Acogida 1º: 4 de septiembre 2030) 9 de septiembre de 2030',
+    'FINALIZACIÓN DE LAS CLASES 20 de diciembre de 2030', 'FINALIZACIÓN DEL SEMESTRE 24 de enero de 2031',
+    'SEGUNDO SEMESTRE', 'COMIENZO DEL SEMESTRE 3 de febrero de 2031',
+    'FINALIZACIÓN DE LAS CLASES 23 de mayo de 2031', 'FINALIZACIÓN DEL SEMESTRE 10 de junio de 2031',
+  ];
+  for (const lines of [tabla, facultad]) {
+    const parsed = parseOfficialCalendar(lines);
+    assert.equal(parsed.academicYear, '2030-2031');
+    assert.deepEqual(parsed.semesters.S1, { start: '2030-09-09', end: '2030-12-20' });
+    assert.deepEqual(parsed.semesters.S2, { start: '2031-02-03', end: '2031-05-23' });
+  }
+  const parsed = parseOfficialCalendar(tabla);
+  assert.deepEqual(parsed.periods.map((p) => [p.label, p.start, p.end]), [
+    ['Navidad', '2030-12-23', '2031-01-07'], ['Semana Santa', '2031-04-14', '2031-04-20'], ['Martes de Carnaval', '2031-03-04', '2031-03-04'],
+  ]);
+  assert.equal(parseOfficialCalendar(facultad).periods.length, 0, 'sin periodos en el texto, no se inventan');
+
+  const base = structuredClone(createSeedState());
+  base.config.academicYear = '2030-2031';
+  base.config.nonTeachingPeriods = [{ id: 'm1', semesterId: 'S2', label: 'Festivo local ficticio', startDate: '2031-05-15', endDate: '2031-05-15' }];
+  const plan = planCalendarImport(base, parsed);
+  assert.deepEqual(plan.errors, []);
+  assert.deepEqual(plan.periods.map((p) => [p.label, p.status]), [['Navidad', 'outside'], ['Semana Santa', 'new'], ['Martes de Carnaval', 'new']]);
+  assert.ok(plan.patch?.semesters && plan.patch.nonTeachingPeriods);
+  const after = { ...base, config: { ...base.config, ...plan.patch } };
+  assert.equal(after.config.nonTeachingPeriods!.length, 3, 'se conserva el festivo manual y se añaden dos');
+  assert.ok(after.config.nonTeachingPeriods!.some((p) => p.id === 'm1'));
+  assert.equal(after.config.semesters.S1.dateRange, 'del 9 de septiembre al 20 de diciembre');
+  assert.equal(planCalendarImport(after, parsed).patch, null, 'aplicarlo dos veces no cambia nada');
+
+  const otherYear = structuredClone(base);
+  otherYear.config.academicYear = '2029-2030';
+  const bad = planCalendarImport(otherYear, parsed);
+  assert.equal(bad.patch, null);
+  assert.match(bad.errors[0], /2030-2031/);
+  const nothing = planCalendarImport(base, parseOfficialCalendar(['Texto sin calendario']));
+  assert.equal(nothing.patch, null);
+  assert.equal(nothing.errors.length, 1);
+  const weekend = planCalendarImport(base, { ...parsed, semesters: { ...parsed.semesters, S1: { start: '2030-09-08', end: '2030-12-20' } } });
+  assert.equal(weekend.errors.length, 1, 'un inicio en domingo se rechaza');
+  assert.ok(weekend.patch?.semesters, 'el otro semestre sigue pudiendo aplicarse');
+  return 'dos maquetaciones, festivos no inventados, idempotente y curso comprobado';
+});
+
+runTest('Lector de PDF: ordena el texto por líneas y la copia de pdf.js no se ha tocado', () => {
+  const at = (str: string, x: number, y: number) => ({ str, transform: [1, 0, 0, 1, x, y] });
+  assert.deepEqual(linesFromItems([at('2030', 200, 700), at('PRIMER', 10, 701), at('SEMESTRE', 60, 700), at('NAVIDAD', 10, 500), at(' ', 5, 500)]), ['PRIMER SEMESTRE 2030', 'NAVIDAD']);
+  const sums = Object.fromEntries(readFileSync('public/vendor/pdfjs/SHA256SUMS', 'utf8').trim().split('\n').map((l) => l.split(/\s+/).reverse() as [string, string]));
+  assert.deepEqual(Object.keys(sums).sort(), ['LICENSE', 'pdf.min.mjs', 'pdf.worker.min.mjs']);
+  const known: Record<string, string> = {
+    'pdf.min.mjs': '522ad2c83bc8a0010e7f0cc60d0892b77c8d2bf2c9702dc12288311d94270f42',
+    'pdf.worker.min.mjs': 'b4c8353ded0d88d2e2009574a29eb4e0c3ff7e942ecdf51ef5f71566a9667f31',
+    LICENSE: '0d542e0c8804e39aa7f37eb00da5a762149dc682d7829451287e11b938e94594',
+  };
+  for (const [name, hash] of Object.entries(known)) {
+    assert.equal(sums[name], hash, `${name}: la lista de huellas no coincide con el paquete auditado`);
+    assert.equal(createHash('sha256').update(readFileSync(`public/vendor/pdfjs/${name}`)).digest('hex'), hash, `${name} modificado`);
+  }
+  return 'líneas ordenadas; 3 ficheros de pdf.js con la huella auditada (pdfjs-dist 6.5.438)';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

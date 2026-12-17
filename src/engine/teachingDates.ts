@@ -54,6 +54,21 @@ export function formatRange(start:Date,end:Date){
  return start.getUTCMonth()===end.getUTCMonth()?`del ${start.getUTCDate()} al ${day(end)}`:`del ${day(start)} al ${day(end)}`;
 }
 
+/** Devuelve el texto del intervalo si las fechas son válidas para ese semestre; si no, el motivo. */
+export function semesterRangeText(year: string, semester: SemesterId, from: string, to: string): {text:string}|{error:string} {
+  const base = baseYearOf(year), a = fromIso(from), b = fromIso(to);
+  if (base === null) return { error: 'El curso académico debe tener el formato 2030-2031.' };
+  if (!a || !b) return { error: 'Indique la fecha de inicio y la de fin.' };
+  if (a >= b) return { error: 'El fin debe ser posterior al inicio.' };
+  if ([a, b].some((d) => d.getUTCDay() === 0 || d.getUTCDay() === 6)) return { error: 'El inicio y el fin deben ser días de lunes a viernes.' };
+  const text = formatRange(a, b);
+  const read = parseSpanishDateRange(text, base, semester);
+  if (!read || toIso(read.start) !== from || toIso(read.end) !== to) {
+    return { error: semester === 'S1' ? `El primer semestre va de agosto de ${base} a julio de ${base + 1}.` : `El segundo semestre pertenece a ${base + 1}.` };
+  }
+  return { text };
+}
+
 export type SemesterCalendar={
  start:Date;end:Date;week1Monday:Date;holidays:Set<number>;
  /** Lunes de la semana lectiva n; las semanas sin ningún día lectivo no cuentan. */

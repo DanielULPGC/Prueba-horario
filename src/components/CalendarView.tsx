@@ -3,9 +3,10 @@ import { CalendarPlus, RefreshCw, Trash2 } from 'lucide-react';
 import type { AppState, FacultyConfig, SemesterId } from '../types/schedule';
 import {
   TEACHING_WEEKS, MONTHS, baseYearOf, datedNotes, fitsAllWeeks, formatRange, fromIso, outdatedDates,
-  parseSpanishDateRange, semesterCalendar, toIso, dateTexts, type SemesterCalendar,
+  parseSpanishDateRange, semesterCalendar, semesterRangeText, toIso, dateTexts, type SemesterCalendar,
 } from '../engine/teachingDates';
 import { buildIcsCalendarContent } from '../utils/excelCsv';
+import { OfficialCalendarImport } from './OfficialCalendarImport';
 
 const DAY = 86400000;
 const input = 'px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg';
@@ -15,20 +16,7 @@ const shortDate = (iso: string) => {
   return d ? `${d.getUTCDate()} de ${MONTHS[d.getUTCMonth()]} de ${d.getUTCFullYear()}` : iso;
 };
 
-/** Devuelve el texto del intervalo si las fechas son válidas para ese semestre; si no, el motivo. */
-export function semesterRangeText(year: string, semester: SemesterId, from: string, to: string): { text: string } | { error: string } {
-  const base = baseYearOf(year), a = fromIso(from), b = fromIso(to);
-  if (base === null) return { error: 'El curso académico debe tener el formato 2030-2031.' };
-  if (!a || !b) return { error: 'Indique la fecha de inicio y la de fin.' };
-  if (a >= b) return { error: 'El fin debe ser posterior al inicio.' };
-  if ([a, b].some((d) => d.getUTCDay() === 0 || d.getUTCDay() === 6)) return { error: 'El inicio y el fin deben ser días de lunes a viernes.' };
-  const text = formatRange(a, b);
-  const read = parseSpanishDateRange(text, base, semester);
-  if (!read || toIso(read.start) !== from || toIso(read.end) !== to) {
-    return { error: semester === 'S1' ? `El primer semestre va de agosto de ${base} a julio de ${base + 1}.` : `El segundo semestre pertenece a ${base + 1}.` };
-  }
-  return { text };
-}
+export { semesterRangeText };
 
 function Month({ year, month, cal, labels }: { year: number; month: number; cal: SemesterCalendar; labels: Map<number, string> }) {
   const first = Date.UTC(year, month, 1), last = Date.UTC(year, month + 1, 0);
@@ -171,6 +159,8 @@ export function CalendarView({ state, semester, onSemester, onUpdateConfig, onUp
         {cal && !fitsAllWeeks(cal) && <p role="alert" className="text-sm text-red-700">Entre el inicio y el fin no caben las {TEACHING_WEEKS} semanas lectivas: revise las fechas y los festivos.</p>}
         {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       </section>
+
+      <OfficialCalendarImport state={state} onApply={onUpdateConfig} notify={notify} />
 
       <section className={card} aria-labelledby="holidays-title">
         <h3 id="holidays-title" className="font-bold text-slate-900">Festivos y días sin clase</h3>
