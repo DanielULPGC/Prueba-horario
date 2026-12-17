@@ -56,7 +56,7 @@ export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead}:{sta
       </button>
       <input ref={picker} type="file" multiple accept=".xls,.xlsx,.csv,.docx" className="hidden" aria-label="Archivos de profesorado"
         onChange={e=>{const selected=Array.from(e.target.files??[]);e.target.value='';void run(selected);}}/>
-      <span className="text-sm text-slate-600">{fileNames||'Listado oficial (.xls), plantilla (.xlsx, .csv) o tabla en Word (.docx). Puede elegir varios.'}</span>
+      <span className="text-sm text-slate-600 min-w-0 break-all">{fileNames||'Listado oficial (.xls), plantilla (.xlsx, .csv) o tabla en Word (.docx). Puede elegir varios.'}</span>
     </div>
     <p className="text-sm text-slate-600">En Word, los datos deben ir en una <strong>tabla con fila de encabezado</strong> (por ejemplo: código, asignatura, grupo, semestre, docente). Se leen solo las tablas; el texto suelto, las imágenes y las macros se ignoran o se rechazan.</p>
     <p className="text-sm">Se muestra una vista previa; no se cambia nada hasta pulsar <strong>Importar</strong>.</p>

@@ -881,6 +881,40 @@ runTest('Word: bomba de descompresión acotada', () => {
   return `${zip.length} bytes de zip, 20 MiB declarados`;
 });
 
+runTest('Word «Equipo docente»: por código, equipos con saltos de línea, sin correos ni invenciones', () => {
+  const s = createSeedState();
+  const ctx = (year: string, degree = 'Grado en Educación Social') =>
+    `<w:tbl>${wr([wc('Plan'), wc('41'), wc('Curso académico'), wc(year)])}${wr([wc('Titulación'), wc(degree), wc('Grupo'), wc('1.º · grupo teórico 01')])}</w:tbl>`;
+  const lines = (...l: string[]) => `<w:tc><w:p>${l.map((x, i) => `<w:r>${i ? '<w:br/>' : ''}<w:t>${x}</w:t></w:r>`).join('')}</w:p></w:tc>`;
+  const sem = (n: string, rows: string[]) => `<w:tbl>${wr([wc('Asignatura'), wc('Créditos ECTS'), wc('Semestre'), wc('Profesorado')])}${rows.join('')}</w:tbl>`;
+  const body = (year = '2026-2027', degree?: string) => ctx(year, degree)
+    + sem('1', [wr([wc('43800  Nombre distinto del oficial'), wc('6'), wc('1'), lines('Ficticia Uno, Ana María', 'ana.ficticia@example.org')]),
+      wr([wc('43801  OTRA'), wc('6'), wc('1'), lines('Inventado Dos, Luis', 'luis@example.org', 'Sintética de la Tres, Eva', 'eva@example.org')])])
+    + sem('2', [wr([wc('43805  ESTRUCTURA'), wc('6'), wc('2'), lines('Ficticia Uno, Ana María', 'ana.ficticia@example.org')]),
+      wr([wc('99999  NO EXISTE'), wc('6'), wc('2'), lines('Nadie, Nada')])]);
+  const tables = docxSheets(docxOf(body()), 'equipo.docx').map((x) => ({ name: `equipo.docx · ${x.sheet}`, rows: x.data }));
+  const p = previewTeacherImport(s, tables);
+  assert.equal(p.errors.length, 0);
+  assert.deepEqual([...p.newTeacherNames].sort(), ['Ana María Ficticia Uno', 'Eva Sintética de la Tres', 'Luis Inventado Dos']);
+  const team = (code: string) => {
+    const o = p.candidate.subjects.find((x) => x.degreeId === 'deg-edsoc' && x.code === code)!;
+    return [...new Set([...(o.teamIds ?? []), o.professorId].filter(Boolean))].map((id) => p.candidate.professors.find((q) => q.id === id)!.name);
+  };
+  assert.deepEqual(team('43800'), ['Ana María Ficticia Uno']);
+  assert.deepEqual(team('43801'), ['Luis Inventado Dos', 'Eva Sintética de la Tres']);
+  assert.deepEqual(team('43805'), ['Ana María Ficticia Uno'], 'la misma persona en dos semestres no se duplica');
+  assert.ok(p.warnings.some((w) => /99999/.test(w)), 'el código inexistente se avisa');
+  assert.ok(!JSON.stringify(p.candidate.professors).includes('@'), 'no se guardan correos');
+  assert.ok(validateState(p.candidate).valid);
+  const again = previewTeacherImport(p.candidate, tables);
+  assert.equal(again.newTeachers, 0, 'reimportar no duplica personas');
+  const wrongYear = docxSheets(docxOf(body('2025-2026')), 'e.docx').map((x) => ({ name: `e.docx · ${x.sheet}`, rows: x.data }));
+  assert.equal(previewTeacherImport(s, wrongYear).candidate, s, 'curso académico distinto: no cambia nada');
+  const wrongDegree = docxSheets(docxOf(body('2026-2027', 'Grado en Cosas Raras')), 'e.docx').map((x) => ({ name: `e.docx · ${x.sheet}`, rows: x.data }));
+  assert.equal(previewTeacherImport(s, wrongDegree).candidate, s, 'titulación desconocida: no cambia nada');
+  return 'equipo de 2 y 1, sin correos';
+});
+
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
 let failed = 0;
 for (const r of results) {

@@ -9,14 +9,14 @@ function headerRow(rows:unknown[][]):number{
 export const isUlpgcTeaching=(rows:unknown[][])=>headerRow(rows)>=0;
 
 const PARTICLES=new Set(['de','del','la','las','los','y','e']);
-function personName(parts:unknown[]):string{
+export function personName(parts:unknown[]):string{
   return parts.map(v=>String(v??'').trim()).filter(v=>v&&v.toUpperCase()!=='NULL').join(' ')
     .toLocaleLowerCase('es').split(/\s+/)
     .map((word,i)=>i&&PARTICLES.has(word)?word:word.replace(/(^|[-'’])(\p{L})/gu,(_,sep,letter)=>sep+letter.toLocaleUpperCase('es')))
     .join(' ');
 }
 
-const degreeKey=(v:string)=>norm(v).split(' ').filter(w=>!['grado','en','de','la','y','universitario'].includes(w)).join(' ');
+export const degreeKey=(v:string)=>norm(v).split(' ').filter(w=>!['grado','en','de','la','y','universitario'].includes(w)).join(' ');
 
 /** Convierte el listado en filas «oferta_id · docente», comparando por código de asignatura. */
 export function ulpgcTeachingRows(state:AppState,rows:unknown[][],warnings:string[]):unknown[][]{

@@ -5,6 +5,7 @@ import {detectConflicts} from './conflictDetector';
 import {semesterScopeErrors} from './semesterScope';
 import {teamOf} from './teachingTeam';
 import {isUlpgcTeaching,ulpgcTeachingRows} from './ulpgcTeaching';
+import {expandEquipoDocente} from './equipoDocenteWord';
 
 /** Plantilla principal: una fila por asignatura y persona. */
 export const TEAM_HEADERS=['oferta_id','codigo_asignatura','asignatura','grupo','semestre','docente','rol','modalidad','departamento'] as const;
@@ -168,7 +169,7 @@ export function previewTeacherImport(base:AppState,tables:TeacherTable[],semeste
   try{
     if(semesterScope!==undefined&&semesterScope!=='S1'&&semesterScope!=='S2')throw Error('Ámbito semestral inválido.');
     const check=validateState(base);if(!check.valid)throw Error(check.error);
-    const expanded=tables.map(t=>isUlpgcTeaching(t.rows)?{name:t.name,rows:ulpgcTeachingRows(base,t.rows,p.warnings)}:t);
+    const expanded=expandEquipoDocente(base,tables,p.warnings).map(t=>isUlpgcTeaching(t.rows)?{name:t.name,rows:ulpgcTeachingRows(base,t.rows,p.warnings)}:t);
     const records=readTables(expanded,p.warnings,p.errors);
     // Las filas de la plantilla sin nombre no cuentan.
     p.rows=records.filter(r=>r.kind!=='team'||r.value.docente||r.value.docente_id).length;

@@ -107,7 +107,10 @@ export function tablesFromDocumentXml(xml:string):string[][][]{
       case 'w:t':
         inText=!closing&&!selfClosing;
         break;
-      case 'w:tab':case 'w:br':case 'w:cr':
+      case 'w:br':case 'w:cr':
+        if(top&&!closing)closeParagraph(top); // un salto de línea separa líneas, igual que un párrafo
+        break;
+      case 'w:tab':
         if(top&&!closing)top.paragraph.push(' ');
         break;
       case 'w:noBreakHyphen':
