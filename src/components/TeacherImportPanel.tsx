@@ -34,7 +34,10 @@ export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead,canUn
     if(!selected.length)return;
     setBusy(true);setError('');setDone('');setPreview(null);setFileNames(selected.map(f=>f.name).join(', '));
     try{
-      if(selected.length>10||selected.some(f=>f.size>1024*1024))throw Error('Seleccione de 1 a 10 archivos de hasta 1 MiB cada uno.');
+      if(selected.length>10)throw Error('Seleccione como máximo 10 archivos a la vez.');
+      // Un Word con logotipos o imágenes pesa mucho más que sus datos: solo se lee su texto.
+      const tooBig=selected.find(f=>f.size>(/\.docx$/i.test(f.name)?25:1)*1024*1024);
+      if(tooBig)throw Error(`${tooBig.name}: pesa demasiado (${/\.docx$/i.test(tooBig.name)?'máximo 25 MiB en Word':'máximo 1 MiB'}).`);
       const tables:TeacherTable[]=[];
       for(const file of selected)for(const sheet of await readWorkbook(file))tables.push({name:`${file.name} · ${sheet.sheet}`,rows:sheet.data});
       setPreview(previewTeacherImport(state,tables));

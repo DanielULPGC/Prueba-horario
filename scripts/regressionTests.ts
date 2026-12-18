@@ -27,6 +27,7 @@ import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, detec
 import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncDates, weekShort } from '../src/engine/teachingDates';
 import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
 import { zipSync, strToU8 } from 'fflate';
+import { peopleOfCell } from '../src/engine/equipoDocenteWord';
 import { docxSheets } from '../src/utils/docxReader';
 import { parseOfficialCalendar, planCalendarImport } from '../src/engine/officialCalendar';
 import { linesFromItems } from '../src/utils/pdfText';
@@ -1232,6 +1233,40 @@ runTest('Ficha del docente: lista todas sus asignaturas, también las que solo f
   assert.equal(only.sessions, 1);
   assert.equal(subjectsOfProfessor(clean as AppState, 'otro-docente').length, 0, 'Un docente sin nada no lista nada');
   return `${list.length} asignaturas`;
+});
+
+runTest('Word de equipo docente: variantes de encabezado, código aparte, correos y separadores', () => {
+  const esc = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+  const cell = (paras: string[]) => `<w:tc><w:tcPr/>${paras.map((p) => `<w:p><w:r><w:t xml:space="preserve">${esc(p)}</w:t></w:r></w:p>`).join('')}</w:tc>`;
+  const table = (rows: string[][][]) => `<w:tbl>${rows.map((r) => `<w:tr>${r.map(cell).join('')}</w:tr>`).join('')}</w:tbl>`;
+  const docx = (body: string) => zipSync({ 'word/document.xml': strToU8(`<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>${body}<w:p/></w:body></w:document>`) });
+  const st: AppState = structuredClone(seed);
+  const subs = st.subjects.filter((x) => x.degreeId === 'deg-edsoc' && x.semesterId === 'S1' && st.courses.find((c) => c.id === x.courseId)?.yearNumber === 1).slice(0, 3);
+  assert.equal(subs.length, 3);
+  const context = table([[['Plan'], ['41'], ['Curso académico'], [st.config.academicYear]], [['Titulación'], ['Grado en Educación Social'], ['Grupo'], ['1.º · grupo teórico 01']]]);
+  const preview = (head: string[], row: (x: (typeof subs)[number], i: number) => string[][]) => {
+    const sheets = docxSheets(docx(context + table([head.map((h) => [h]), ...subs.map(row)])), 'prueba.docx');
+    return previewTeacherImport(st, sheets.map((q) => ({ name: `prueba.docx · ${q.sheet}`, rows: q.data })));
+  };
+  const person = (i: number) => `Apellido${i} Prueba, Ana`;
+  const base = preview(['Asignatura', 'Créditos ECTS', 'Semestre', 'Profesorado'], (x, i) => [[`${x.code} ${x.name}`], ['6'], ['1'], [person(i)]]);
+  assert.deepEqual([base.errors.length, base.assignments.length, base.newTeachers], [0, 3, 3]);
+  for (const header of ['Docentes', 'Equipo docente', 'Profesorado/a', 'Profesores/as']) {
+    const p = preview(['Asignatura', 'Semestre', header], (x, i) => [[`${x.code} ${x.name}`], ['Primer semestre'], [person(i)]]);
+    assert.deepEqual([header, p.errors.length, p.assignments.length], [header, 0, 3]);
+  }
+  const sinSemestre = preview(['Asignatura', 'Profesorado'], (x, i) => [[`${x.code} ${x.name}`], [person(i)]]);
+  assert.equal(sinSemestre.assignments.length, 3, 'La columna de semestre es opcional');
+  const codigoAparte = preview(['Código', 'Asignatura', 'Profesorado'], (x, i) => [[x.code ?? ""], [x.name], [person(i)]]);
+  assert.deepEqual([codigoAparte.errors.length, codigoAparte.assignments.length], [0, 3]);
+  const correoMismaLinea = preview(['Asignatura', 'Profesorado'], (x, i) => [[`${x.code} ${x.name}`], [`${person(i)}  ana${i}@example.org`]]);
+  assert.deepEqual([correoMismaLinea.assignments.length, correoMismaLinea.newTeachers], [3, 3], 'El correo en la misma línea no debe descartar al docente');
+  const varios = preview(['Asignatura', 'Profesorado'], (x, i) => [[`${x.code} ${x.name}`], [`${person(i)}; Otra Prueba, Eva`]]);
+  assert.equal(varios.newTeachers, 4, 'Punto y coma como separador (3 + una compartida)');
+  assert.deepEqual(peopleOfCell('Uno Prueba, Ana (Coordinadora) / correo@example.org / Por asignar'), ['Uno Prueba, Ana']);
+  // La plantilla de equipos (con oferta_id) no se confunde con un Word.
+  assert.equal(preview(['oferta_id', 'asignatura', 'semestre', 'docente'], (x) => [[x.id], [x.name], ['S1'], ['Ana Prueba']]).errors.length, 0);
+  return 'encabezados, código aparte, correos y separadores OK';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
