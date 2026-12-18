@@ -1,4 +1,4 @@
-import {sessionInvolves,teacherLabel,teamOf} from '../engine/teachingTeam';
+import {sessionInvolves,subjectsOfProfessor,teacherLabel,teamOf} from '../engine/teachingTeam';
 import {assessPublication} from '../engine/publicationPolicy';
 import {validateScheduleIndependently} from '../engine/independentValidator';
 import React, { useMemo, useState } from 'react';
@@ -990,6 +990,17 @@ export const InstitutionalPdfView: React.FC<InstitutionalPdfViewProps> = ({
                       ))}
                     </tbody>
                   </table>
+                  {(() => {
+                    const subjects = subjectsOfProfessor(state, prof.id).filter((x) => x.subject.semesterId === entitySemester);
+                    if (subjects.length === 0) return null;
+                    const course = (id: string) => state.courses.find((c) => c.id === id)?.fullTitle ?? '';
+                    return (
+                      <p className="mt-2 text-[9px] leading-snug text-slate-900">
+                        <strong>Asignaturas ({subjects.length}):</strong>{' '}
+                        {subjects.map((x) => `${x.subject.name} (${course(x.subject.courseId)})`).join('; ')}.
+                      </p>
+                    );
+                  })()}
                 </article>
               );
             })

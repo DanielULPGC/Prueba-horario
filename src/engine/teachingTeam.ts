@@ -32,3 +32,26 @@ export function withoutAllProfessors<T extends {professors:Professor[];subjects:
     sessions:state.sessions.map(x=>x.professorId?{...x,professorId:''}:x),
   };
 }
+
+export type ProfessorSubject={subject:Subject;inTeam:boolean;sessions:number;kinds:string[]};
+const KIND_TEXT:Record<string,string>={normal:'Teoría o práctica',gran_grupo:'Gran grupo',desdoblado:'Desdoble'};
+/**
+ * Todas las asignaturas de un docente: las del equipo y también aquellas en las que solo figura en alguna clase
+ * del horario (por ejemplo, asignado desde el editor de la clase). Ordenadas por semestre, grupo y nombre.
+ */
+export function subjectsOfProfessor<T extends {subjects:Subject[];sessions:ScheduledSession[];courses:{id:string;fullTitle:string}[]}>(state:T,professorId:string):ProfessorSubject[]{
+  const bySubject=new Map<string,ScheduledSession[]>();
+  for(const x of state.sessions){const list=bySubject.get(x.subjectId);if(list)list.push(x);else bySubject.set(x.subjectId,[x]);}
+  const courseTitle=new Map(state.courses.map(c=>[c.id,c.fullTitle]));
+  const out:ProfessorSubject[]=[];
+  for(const subject of state.subjects){
+    const own=(bySubject.get(subject.id)??[]).filter(x=>sessionInvolves(x,subject,professorId));
+    const inTeam=teamOf(subject).includes(professorId);
+    if(!inTeam&&own.length===0)continue;
+    const kinds=[...new Set(own.map(x=>KIND_TEXT[x.kind]??x.kind))];
+    out.push({subject,inTeam,sessions:own.length,kinds});
+  }
+  return out.sort((a,b)=>a.subject.semesterId.localeCompare(b.subject.semesterId)
+    ||(courseTitle.get(a.subject.courseId)??'').localeCompare(courseTitle.get(b.subject.courseId)??'','es')
+    ||a.subject.name.localeCompare(b.subject.name,'es'));
+}

@@ -1,4 +1,4 @@
-import { teamOf } from '../engine/teachingTeam';
+import { subjectsOfProfessor, teamOf } from '../engine/teachingTeam';
 import React, { useMemo, useState } from 'react';
 import {
   Edit2,
@@ -2282,7 +2282,7 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                 Asignaturas asignadas en la facultad
               </h3>
               {(() => {
-                const subs = state.subjects.filter((s) => teamOf(s).includes(activeProf.id));
+                const subs = subjectsOfProfessor(state, activeProf.id);
                 if (subs.length === 0) {
                   return (
                     <p className="text-xs text-slate-500">
@@ -2291,24 +2291,32 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   );
                 }
                 return (
-                  <ul className="divide-y divide-slate-100 text-xs">
-                    {subs.map((s) => {
-                      const crs = state.courses.find((c) => c.id === s.courseId);
-                      return (
-                        <li key={s.id} className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
-                          <span className="font-medium text-slate-800">
-                            {s.code && (
-                              <span className="font-mono text-slate-500 mr-1.5">{s.code}</span>
-                            )}
-                            {s.name}
-                          </span>
-                          <span className="text-slate-500 sm:whitespace-nowrap sm:shrink-0">
-                            {crs?.fullTitle} · <span className="font-mono">{s.semesterId}</span>
-                          </span>
-                        </li>
-                      );
-                    })}
-                  </ul>
+                  <>
+                    <p className="text-[11px] text-slate-600 mb-1">
+                      {subs.length === 1 ? '1 asignatura' : `${subs.length} asignaturas`}
+                      {' · '}{subs.reduce((n, x) => n + x.sessions, 0)} clases semanales en el horario
+                    </p>
+                    <ul className="divide-y divide-slate-100 text-xs">
+                      {subs.map(({ subject: s, inTeam, sessions, kinds }) => {
+                        const crs = state.courses.find((c) => c.id === s.courseId);
+                        return (
+                          <li key={s.id} className="py-2 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-1 sm:gap-3">
+                            <span className="font-medium text-slate-800 min-w-0 break-words">
+                              {s.code && (
+                                <span className="font-mono text-slate-500 mr-1.5">{s.code}</span>
+                              )}
+                              {s.name}
+                              {!inTeam && <span className="block font-normal text-slate-600">Figura solo en sus clases, no en el equipo de la asignatura.</span>}
+                            </span>
+                            <span className="text-slate-600 sm:text-right sm:shrink-0">
+                              {crs?.fullTitle} · <span className="font-mono">{s.semesterId}</span>
+                              <span className="block">{sessions === 0 ? 'Sin clases en el horario' : `${sessions} ${sessions === 1 ? 'clase' : 'clases'}${kinds.length ? ` · ${kinds.join(', ')}` : ''}`}</span>
+                            </span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </>
                 );
               })()}
             </div>

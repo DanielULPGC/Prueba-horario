@@ -32,7 +32,7 @@ import { parseOfficialCalendar, planCalendarImport } from '../src/engine/officia
 import { linesFromItems } from '../src/utils/pdfText';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { withoutAllProfessors, teamOf } from '../src/engine/teachingTeam';
+import { withoutAllProfessors, teamOf, subjectsOfProfessor } from '../src/engine/teachingTeam';
 import { planDateChange, staleChanges } from '../src/engine/subjectDateChanges';
 import { subjectClassDays } from '../src/engine/occurrences';
 import { courseChecks, pendingCount, subjectsWithoutTeacher } from '../src/engine/pendingItems';
@@ -1210,6 +1210,28 @@ runTest('Pendientes: guía del curso, marcas en el cuadrante y resumen de lo cam
   const otherT = { semester: 'S1' as const, type: 'course' as const, id: other.id };
   assert.ok(isEmptySummary(summarize(takeBaseline(st, otherT), moved, otherT)));
   return `${checks.length} pasos; resumen de exportación correcto`;
+});
+
+runTest('Ficha del docente: lista todas sus asignaturas, también las que solo figuran en sus clases', () => {
+  const st: AppState = structuredClone(seed);
+  const prof = { ...st.professors[0] ?? { id: 'p-ficha', name: 'Ana Prueba', department: 'Departamento de prueba', maxWeeklyHours: 20, availability: {} } } as AppState['professors'][number];
+  const base: AppState = st.professors.length ? st : { ...st, professors: [prof] };
+  const bySession = base.subjects.find((x) => base.sessions.some((y) => y.subjectId === x.id))!;
+  const byTeam = base.subjects.find((x) => x.id !== bySession.id && base.sessions.some((y) => y.subjectId === x.id))!;
+  const clean = withoutAllProfessors({ ...base, professors: base.professors }) as AppState;
+  const state: AppState = {
+    ...clean, professors: base.professors,
+    subjects: clean.subjects.map((x) => (x.id === byTeam.id ? { ...x, teamIds: [prof.id] } : x)),
+    sessions: clean.sessions.map((x, i) => (x.subjectId === bySession.id && i === clean.sessions.findIndex((y) => y.subjectId === bySession.id) ? { ...x, professorId: prof.id } : x)),
+  };
+  const list = subjectsOfProfessor(state, prof.id);
+  assert.deepEqual(new Set(list.map((x) => x.subject.id)), new Set([bySession.id, byTeam.id]), 'Deben salir las dos: equipo y solo-sesión');
+  assert.equal(list.find((x) => x.subject.id === byTeam.id)!.inTeam, true);
+  const only = list.find((x) => x.subject.id === bySession.id)!;
+  assert.equal(only.inTeam, false);
+  assert.equal(only.sessions, 1);
+  assert.equal(subjectsOfProfessor(clean as AppState, 'otro-docente').length, 0, 'Un docente sin nada no lista nada');
+  return `${list.length} asignaturas`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
