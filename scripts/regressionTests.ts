@@ -1461,6 +1461,26 @@ runTest('Calendario de exámenes propio: incidencias, aulas y propuesta automát
   return `${a.entries.length} exámenes propuestos, incidencias y aulas OK`;
 });
 
+runTest('Calendario de exámenes: rendimiento con plantilla completa y propuesta sin choques de docente', () => {
+  const seed = createSeedState();
+  const profs = Array.from({ length: 200 }, (_, i) => ({ id: `p${i}`, name: `Docente Prueba ${i}`, department: 'Prueba', email: `d${i}@example.org` }));
+  const subjects = seed.subjects.map((s, i) => ({ ...s, professorId: `p${i % 200}`, teamIds: [`p${(i + 7) % 200}`] }));
+  const windows = { ord1: { from: '2027-01-11', to: '2027-02-05' }, ord2: { from: '2027-05-24', to: '2027-06-18' }, special: { from: '2026-11-02', to: '2026-11-20' }, extra: { from: '2027-07-01', to: '2027-07-15' } };
+  let state = { ...seed, professors: profs as unknown as AppState['professors'], subjects, config: { ...seed.config, exams: [], examCalls: windows } } as AppState;
+  for (const d of seed.degrees) for (const c of ['ord1', 'ord2', 'special', 'extra'] as const) {
+    const p = proposeExams(state, { degreeId: d.id, call: c, starts: [9, 12, 16], duration: 2, minGapDays: 1 });
+    state = { ...state, config: { ...state.config, exams: [...(state.config.exams ?? []), ...p.entries] } };
+  }
+  const n = state.config.exams!.length;
+  assert.ok(n > 300, `exámenes propuestos: ${n}`);
+  const t0 = performance.now();
+  const issues = examIssues(state);
+  const ms = performance.now() - t0;
+  assert.ok(ms < 1500, `examIssues tarda ${Math.round(ms)} ms con ${n} exámenes`);
+  assert.equal(issues.filter((i) => i.kind === 'professor' || i.kind === 'room' || i.kind === 'course').length, 0, 'la propuesta no debe crear choques');
+  return `${n} exámenes, incidencias en ${Math.round(ms)} ms`;
+});
+
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
 let failed = 0;
 for (const r of results) {

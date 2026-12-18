@@ -31,7 +31,7 @@ interface Props {
   notify: (message: string) => void;
 }
 
-type Draft = { id?: string; unitKey: string; call: ExamCallId; date: string; start: number; end: number; roomId: string; oral: boolean };
+type Draft = { id?: string; unitKey: string; call: ExamCallId; date: string; start: number; end: number; hasHours: boolean; roomId: string; oral: boolean };
 
 /** Calendario de exámenes dentro de la aplicación: vista semanal, alta y edición, incidencias y propuesta automática. */
 export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
@@ -80,14 +80,15 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
 
   const openNew = (date: string) => {
     setDraftError('');
-    setDraft({ unitKey: units[0]?.key ?? '', call, date, start: 9, end: 11, roomId: '', oral: false });
+    setDraft({ unitKey: units[0]?.key ?? '', call, date, start: 9, end: 11, hasHours: true, roomId: '', oral: false });
     setTimeout(() => editorRef.current?.querySelector<HTMLElement>('select,input')?.focus(), 0);
   };
+  const unitOf = (e: ExamEntry) => units.find((x) => e.subjectIds.some((id) => x.subjectIds.includes(id)));
   const openEdit = (e: ExamEntry) => {
     setDraftError('');
-    const u = units.find((x) => e.subjectIds.some((id) => x.subjectIds.includes(id)));
+    const u = unitOf(e);
     const room = e.roomId ?? matchRoom(state.rooms, e.room)?.id ?? '';
-    setDraft({ id: e.id, unitKey: u?.key ?? '', call: e.call, date: e.date, start: e.startHour ?? 9, end: e.endHour ?? 11, roomId: room, oral: !!e.oral });
+    setDraft({ id: e.id, unitKey: u?.key ?? '', call: e.call, date: e.date, start: e.startHour ?? 9, end: e.endHour ?? 11, hasHours: e.startHour !== undefined, roomId: room, oral: !!e.oral });
     setTimeout(() => editorRef.current?.querySelector<HTMLElement>('select,input')?.focus(), 0);
   };
 
@@ -97,15 +98,19 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
     const u = units.find((x) => x.key === draft.unitKey);
     if (!u) return setDraftError('Elija la asignatura.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return setDraftError('Indique la fecha.');
-    if (draft.start >= draft.end) return setDraftError('La hora de fin debe ser posterior a la de inicio.');
+    if (draft.hasHours && draft.start >= draft.end) return setDraftError('La hora de fin debe ser posterior a la de inicio.');
     const room = state.rooms.find((r) => r.id === draft.roomId);
     const previous = draft.id ? exams.find((e) => e.id === draft.id) : undefined;
+    const keepSubjects = !!previous && unitOf(previous)?.key === draft.unitKey;
     const entry: ExamEntry = {
       id: draft.id ?? `ex-m-${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`,
       degreeId, call: draft.call, date: draft.date,
-      subjectName: u.label.replace(/^\d+º · /, ''), subjectIds: u.subjectIds, courseIds: u.courseIds,
+      // Si no se cambia la asignatura, se conservan las del examen (un examen del PDF puede agrupar varias).
+      ...(keepSubjects && previous
+        ? { subjectName: previous.subjectName, subjectIds: previous.subjectIds, courseIds: previous.courseIds }
+        : { subjectName: u.label.replace(/^\d+º · /, ''), subjectIds: u.subjectIds, courseIds: u.courseIds }),
       ...(previous?.groups ? { groups: previous.groups } : {}),
-      startHour: draft.start, endHour: draft.end,
+      ...(draft.hasHours ? { startHour: draft.start, endHour: draft.end } : previous?.hourText ? { hourText: previous.hourText } : {}),
       ...(room ? { room: room.name, roomId: room.id } : {}),
       ...(draft.oral ? { oral: true } : {}),
       ...(previous?.section ? { section: previous.section } : {}),
@@ -225,13 +230,16 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
             <label className="text-sm font-medium text-slate-700">Fecha
               <input type="date" className={field} value={draft.date} onChange={(e) => setDraft({ ...draft, date: e.target.value })} />
             </label>
+            <label className="text-sm font-medium text-slate-700 inline-flex items-center gap-2 min-h-10">
+              <input type="checkbox" checked={!draft.hasHours} onChange={(e) => setDraft({ ...draft, hasHours: !e.target.checked })} /> Hora por confirmar
+            </label>
             <label className="text-sm font-medium text-slate-700">Inicio
-              <select className={field} value={draft.start} onChange={(e) => setDraft({ ...draft, start: Number(e.target.value) })}>
+              <select className={field} disabled={!draft.hasHours} value={draft.start} onChange={(e) => setDraft({ ...draft, start: Number(e.target.value) })}>
                 {HOURS.slice(0, -1).map((h) => <option key={h} value={h}>{h}:00</option>)}
               </select>
             </label>
             <label className="text-sm font-medium text-slate-700">Fin
-              <select className={field} value={draft.end} onChange={(e) => setDraft({ ...draft, end: Number(e.target.value) })}>
+              <select className={field} disabled={!draft.hasHours} value={draft.end} onChange={(e) => setDraft({ ...draft, end: Number(e.target.value) })}>
                 {HOURS.slice(1).map((h) => <option key={h} value={h}>{h}:00</option>)}
               </select>
             </label>
@@ -246,6 +254,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
             </label>
           </div>
           {selectedUnit && <p className="text-xs text-slate-600">Se aplica a {selectedUnit.subjectIds.length} grupo{selectedUnit.subjectIds.length === 1 ? '' : 's'} de la asignatura.</p>}
+          {draft.id && (() => { const pv = exams.find((e) => e.id === draft.id); return pv && pv.subjectIds.length > (selectedUnit?.subjectIds.length ?? 0) && selectedUnit?.key === draft.unitKey ? <p className="text-xs text-slate-600">Este examen agrupa más asignaturas; se mantienen todas mientras no cambie la asignatura.</p> : null; })()}
           {draftError && <p role="alert" className="text-sm text-red-700">{draftError}</p>}
           <div className="flex flex-wrap gap-2">
             <button type="submit" className={primary}>{draft.id ? 'Guardar cambios' : 'Añadir examen'}</button>

@@ -1,7 +1,8 @@
 import type {AppState,ExamCallId,ExamEntry,Room,Subject} from '../types/schedule';
 import {EXAM_CALL_LABEL} from './examCalendar';
 import {roomKey,matchRoom} from './roomMatch';
-import {examInvolvesProfessor,examSubjects,hourLabel,normalizeName} from './examPlan';
+import {teamOf} from './teachingTeam';
+import {examSubjects,hourLabel,normalizeName} from './examPlan';
 
 /** Mantenimiento del calendario de exámenes dentro de la aplicación: incidencias y propuesta automática de fechas. */
 
@@ -25,6 +26,20 @@ export function blockedDays(state:AppState):Set<string>{
 const electiveExam=(state:AppState,e:ExamEntry)=>{const s=examSubjects(state,e);return s.length>0&&s.every(x=>x.isElective||x.isMention);};
 const overlaps=(a:ExamEntry,b:ExamEntry)=>a.startHour!==undefined&&a.endHour!==undefined&&b.startHour!==undefined&&b.endHour!==undefined&&a.startHour<b.endHour&&b.startHour<a.endHour;
 
+/** Docentes de cada asignatura (titular, equipo y sesiones), calculados una sola vez por llamada. */
+export function professorIndex(state:AppState){
+ const bySubject=new Map<string,Set<string>>();
+ const add=(sid:string,pid?:string)=>{if(!pid)return;(bySubject.get(sid)??bySubject.set(sid,new Set()).get(sid)!).add(pid);};
+ for(const s of state.subjects)for(const id of teamOf(s))add(s.id,id);
+ for(const x of state.sessions)add(x.subjectId,x.professorId);
+ const cache=new Map<string,Set<string>>();
+ return (e:ExamEntry)=>{
+  let r=cache.get(e.id);
+  if(!r){r=new Set();for(const id of e.subjectIds)for(const p of bySubject.get(id)??[])r.add(p);cache.set(e.id,r);}
+  return r;
+ };
+}
+
 export type ExamIssue={id:string;severity:'error'|'warning';kind:'course'|'sameDay'|'room'|'professor'|'window'|'weekend'|'duplicate'|'stale';message:string;examIds:string[]};
 const when=(e:ExamEntry)=>`${e.date.slice(8,10)}/${e.date.slice(5,7)}/${e.date.slice(0,4)} (${hourLabel(e)})`;
 
@@ -36,12 +51,7 @@ export function examIssues(state:AppState):ExamIssue[]{
  const elective=new Map(exams.map(e=>[e.id,electiveExam(state,e)]));
  const byDate=new Map<string,ExamEntry[]>();
  for(const e of exams){(byDate.get(e.date)??byDate.set(e.date,[]).get(e.date)!).push(e);}
- const professors=new Map<string,Set<string>>();
- const profsOf=(e:ExamEntry)=>{
-  let s=professors.get(e.id);
-  if(!s){s=new Set(state.professors.filter(p=>examInvolvesProfessor(state,e,p.id)).map(p=>p.id));professors.set(e.id,s);}
-  return s;
- };
+ const profsOf=professorIndex(state);
  const seen=new Set<string>();
  const add=(i:Omit<ExamIssue,'id'>)=>{const id=`${i.kind}|${[...i.examIds].sort().join('+')}`;if(seen.has(id))return;seen.add(id);out.push({...i,id});};
  for(const e of exams){
@@ -54,7 +64,7 @@ export function examIssues(state:AppState):ExamIssue[]{
   for(let i=0;i<day.length;i++)for(let j=i+1;j<day.length;j++){
    const a=day[i],b=day[j];
    const bothElective=elective.get(a.id)&&elective.get(b.id);
-   if(a.call===b.call&&a.subjectName===b.subjectName&&a.groups?.join()===b.groups?.join()&&a.startHour===b.startHour)add({severity:'warning',kind:'duplicate',message:`${a.subjectName}: está repetido el ${when(a)}.`,examIds:[a.id,b.id]});
+   if(a.call===b.call&&a.degreeId===b.degreeId&&a.subjectName===b.subjectName&&a.groups?.join()===b.groups?.join()&&a.startHour===b.startHour)add({severity:'warning',kind:'duplicate',message:`${a.subjectName}: está repetido el ${when(a)}.`,examIds:[a.id,b.id]});
    const shared=a.courseIds.filter(c=>b.courseIds.includes(c));
    if(shared.length&&!bothElective&&a.call===b.call){
     const names=shared.map(c=>courseName.get(c)??c).join(', ');
@@ -126,6 +136,12 @@ export function proposeExams(state:AppState,o:ProposalOptions):Proposal{
   .sort((a,b)=>Number(a.elective)-Number(b.elective)||a.year-b.year||b.courseIds.length-a.courseIds.length||a.key.localeCompare(b.key,'es'));
  const rooms=state.rooms.filter(r=>r.type==='ordinaria');
  const placed:ExamEntry[]=[...existing];
+ const profsOf=professorIndex(state);
+ const profBusy=(subs:Subject[],date:string,start:number,end:number)=>{
+  const mine=new Set(subs.flatMap(s=>teamOf(s)));
+  if(!mine.size)return false;
+  return placed.some(e=>e.date===date&&e.startHour!==undefined&&e.endHour!==undefined&&e.startHour<end&&start<e.endHour&&[...profsOf(e)].some(p=>mine.has(p)));
+ };
  const used=new Map<string,string[]>(); // curso → fechas con examen obligatorio
  for(const e of existing)if(!electiveExam(state,e))for(const c of e.courseIds)(used.get(c)??used.set(c,[]).get(c)!).push(e.date);
  const out:ExamEntry[]=[],unplaced:Proposal['unplaced']=[];
@@ -141,6 +157,7 @@ export function proposeExams(state:AppState,o:ProposalOptions):Proposal{
     const load=placed.filter(e=>e.date===date).length;
     for(const start of o.starts){
      const end=start+o.duration;
+     if(profBusy(u.subs,date,start,end))continue;
      const busy=busyRooms(placed,date,start,end);
      const room=rooms.find(r=>!busy.has(roomKey(r.name))&&!busy.has(roomKey(r.shortName)));
      if(!room)continue;
