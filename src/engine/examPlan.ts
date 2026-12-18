@@ -1,4 +1,5 @@
 import type {AppState,ExamEntry,FacultyConfig,Subject} from '../types/schedule';
+import {matchRoom} from './roomMatch';
 import {EXAM_CALLS,type ParsedExam,type ParsedExams} from './examCalendar';
 import {teamOf} from './teachingTeam';
 
@@ -131,7 +132,7 @@ export function planExamImport(state:AppState,degreeId:string,parsed:ParsedExams
   entries.push({id:`ex-${hash(base)}${n>1?`-${n}`:''}`,degreeId,call:r.call,date:r.date!,subjectName:r.subject,subjectIds:ids,courseIds,
    ...(r.groups.length?{groups:r.groups}:{}),
    ...(r.start!==undefined&&r.end!==undefined?{startHour:r.start,endHour:r.end}:{}),
-   ...(r.hourText?{hourText:r.hourText}:{}),...(r.room?{room:r.room}:{}),...(r.oral?{oral:true}:{}),section:r.section});
+   ...(r.hourText?{hourText:r.hourText}:{}),...(r.room?{room:r.room}:{}),...(matchRoom(state.rooms,r.room)?{roomId:matchRoom(state.rooms,r.room)!.id}:{}),source:'pdf' as const,...(r.oral?{oral:true}:{}),section:r.section});
  }
  // Avisos: fechas fuera de la ventana de la convocatoria.
  let outside=0;

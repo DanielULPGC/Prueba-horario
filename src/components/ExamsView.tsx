@@ -2,6 +2,7 @@ import { useMemo, useState } from 'react';
 import { Download } from 'lucide-react';
 import type { AppState, FacultyConfig } from '../types/schedule';
 import { ExamCalendarImport } from './ExamCalendarImport';
+import { ExamPlanner } from './ExamPlanner';
 import { exportExamsIcs } from '../utils/excelCsv';
 
 const card = 'bg-white border border-slate-200 rounded-xl p-5 space-y-3';
@@ -49,11 +50,12 @@ export function ExamsView({ state, onUpdateConfig, notify }: Props) {
   };
 
   return (
-    <div className="space-y-5 max-w-4xl">
+    <div className="space-y-5 max-w-6xl">
       <div>
         <h2 className="text-xl font-bold text-slate-900">Exámenes</h2>
-        <p className="text-sm text-slate-600">Calendario de exámenes de las cuatro convocatorias del curso {state.config.academicYear}.</p>
+        <p className="text-sm text-slate-600">Calendario de exámenes de las cuatro convocatorias del curso {state.config.academicYear}: se crea y se edita aquí o se importa de los PDF de la Facultad.</p>
       </div>
+      <ExamPlanner state={state} onUpdateConfig={onUpdateConfig} notify={notify} />
       <ExamCalendarImport state={state} onApply={onUpdateConfig} notify={notify} />
       <section className={card} aria-labelledby="exams-export-title">
         <h3 id="exams-export-title" className="font-bold text-slate-900">Descargar los exámenes (.ics)</h3>

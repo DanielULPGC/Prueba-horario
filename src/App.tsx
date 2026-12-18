@@ -16,7 +16,6 @@ import {
   BookOpen,
   CalendarClock,
   CalendarRange,
-  ClipboardCheck,
   CalendarPlus,
   History,
   Building2,
@@ -65,7 +64,6 @@ import type { Version } from './engine/versionHistory';
 import { Dialog } from './components/Dialog';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { CalendarView } from './components/CalendarView';
-import { ExamsView } from './components/ExamsView';
 
 const AutoGenerateModal = lazy(() =>
   import('./components/AutoGenerateModal').then((m) => ({ default: m.AutoGenerateModal }))
@@ -116,8 +114,7 @@ type NavSection =
   | 'conflicts'
   | 'data'
   | 'pdf'
-  | 'calendar'
-  | 'exams';
+  | 'calendar';
 
 export default function App() {
   const store = useScheduleStore();
@@ -436,7 +433,6 @@ export default function App() {
     { id: 'occupancy', label: 'Ocupación de aulas', group: 'Horario', icon: CalendarDays },
     { id: 'indicators', label: 'Indicadores', group: 'Horario', icon: BarChart3 },
     { id: 'calendar', label: 'Calendario', group: 'Horario', icon: CalendarRange },
-    { id: 'exams', label: 'Exámenes', group: 'Horario', icon: ClipboardCheck, count: (state.config.exams ?? []).length || undefined },
     { id: 'incidents', label: 'Incidencias', group: 'Cada semana', icon: CalendarClock },
     { id: 'reservations', label: 'Reservas', group: 'Cada semana', icon: CalendarPlus },
     { id: 'degrees', label: 'Titulaciones y cursos', group: 'Datos', icon: GraduationCap },
@@ -826,7 +822,6 @@ export default function App() {
             {activeNav === 'incidents' && <IncidentsView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} weekly={weekly} initialCourseId={validCourseId} notify={showToast}/>}
             {activeNav === 'reservations' && <ReservationsView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} weekly={weekly} notify={showToast}/>}
             {activeNav === 'calendar' && <CalendarView key={`${semesterId}|${state.config.academicYear}|${state.config.semesters[semesterId].dateRange}`} state={state} semester={semesterId} onSemester={setSemesterId} onUpdateConfig={store.updateConfig} onUpdateDates={store.updatePeriodDates} onNewCourse={() => setShowNewCourse(true)} notify={showToast}/>}
-            {activeNav === 'exams' && <ExamsView state={state} onUpdateConfig={store.updateConfig} notify={showToast}/>}
             {activeNav === 'indicators' && <IndicatorsView state={state} semester={semesterId} onSemester={setSemesterId} ledger={weekly.ledgers[semesterId]} versions={versionHistory.versions.length}/>}
             {activeNav === 'versions' && <VersionsView state={state} weekly={weekly.ledgers} history={versionHistory} onRestore={restoreVersion} notify={showToast}/>}
             {activeNav === 'occupancy' && <RoomOccupancyView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} onCommit={p=>{if(relocationCanApply(p,latestState.current)){store.replaceSessionsIfCurrent(p.base,p.sessions);showToast('Cambio de aula solicitado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}

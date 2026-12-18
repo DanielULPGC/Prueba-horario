@@ -30,6 +30,8 @@ import { zipSync, strToU8 } from 'fflate';
 import { peopleOfCell } from '../src/engine/equipoDocenteWord';
 import { parseDate, parseExamLayout, parseHours, parseWindow } from '../src/engine/examCalendar';
 import { guessDegreeId, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
+import { examIssues, proposeExams, subjectUnits } from '../src/engine/examSchedule';
+import { matchRoom } from '../src/engine/roomMatch';
 import type { PageLayout } from '../src/utils/pdfLayout';
 import { chainReplacement, kindsOf, reconcileSessions, replaceInSubject } from '../src/engine/teachingTeam';
 import { docxSheets } from '../src/utils/docxReader';
@@ -1307,14 +1309,6 @@ runTest('Asignatura compartida: corregir quién la imparte (sustituir, modalidad
   return 'sustituir, modalidad y salida del equipo OK';
 });
 
-console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
-let failed = 0;
-for (const r of results) {
-  const icon = r.passed ? 'PASS' : 'FAIL';
-  console.log(`[${icon}] ${r.name} (${r.ms}ms)`);
-  console.log(`       ${r.detail}`);
-  if (!r.passed) failed++;
-}
 runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría, asignación, validación y .ics', () => {
   // Fechas y horas del PDF (con año de 2 o 4 cifras) y ventanas de convocatoria.
   assert.equal(parseDate('01/10/2026'), '2026-10-01');
@@ -1341,7 +1335,7 @@ runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría,
       tok('Asignatura', 60, 700), tok('Día', 310, 700), tok('Hora', 390, 700), tok('Aula', 460, 700),
       tok('Psicología del desarrollo y del aprendizaje', 60, 664), tok('08/01/2027', 310, 664), tok('9-11', 390, 664), tok('A11', 460, 664),
       tok('Sociología y antropología', 60, 624), tok('11/01/2027', 310, 624), tok('9-11', 390, 624), tok('A11', 460, 624),
-      tok('Inglés en contextos socioeducativos B1+', 60, 592), tok('(oral)', 60, 582), tok('15/01/2027', 310, 584), tok('*', 390, 584), tok('A12', 460, 584),
+      tok('Derechos de ciudadanía y políticas socioeducativas', 60, 592), tok('(oral)', 60, 582), tok('15/01/2027', 310, 584), tok('*', 390, 584), tok('A12', 460, 584),
     ],
     rules: [
       ...[710, 690, ...rowYs.slice(0), 568].map((y) => hr(50, 520, y)),
@@ -1357,7 +1351,7 @@ runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría,
   assert.deepEqual(parsed.rows.map((r) => r.room), ['A11', 'A11', 'A12']);
   assert.deepEqual(parsed.rows.map((r) => r.start), [9, 9, undefined]);
   assert.deepEqual(parsed.rows.map((r) => r.oral), [false, false, true]);
-  assert.ok(parsed.rows[2].subject.startsWith('Inglés en contextos') && !/oral/i.test(parsed.rows[2].subject), parsed.rows[2].subject);
+  assert.ok(parsed.rows[2].subject.startsWith('Derechos de ciudadanía') && !/oral/i.test(parsed.rows[2].subject), parsed.rows[2].subject);
   assert.equal(parsed.rows[0].year, 1);
 
   // Asignación a las asignaturas de la aplicación.
@@ -1399,7 +1393,7 @@ runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría,
   assert.ok(examIcs.includes('SUMMARY:EXAMEN: Psicología del desarrollo y del aprendizaje') && examIcs.includes('DTSTART;TZID=Atlantic/Canary:20270108T090000'), 'El examen debe salir con su hora');
   const english = st.subjects.find((x) => x.id === planned[2].subjectIds[0])!;
   const englishIcs = buildIcsCalendarContent(withExams, english.semesterId, { type: 'course', id: english.courseId });
-  assert.ok(englishIcs.includes('SUMMARY:EXAMEN ORAL: Inglés en contextos') && englishIcs.includes('DTSTART;VALUE=DATE:20270115'), 'Un examen oral sin hora sale como evento de día completo');
+  assert.ok(englishIcs.includes('SUMMARY:EXAMEN ORAL: Derechos de ciudadanía') && englishIcs.includes('DTSTART;VALUE=DATE:20270115'), 'Un examen oral sin hora sale como evento de día completo');
   const other = st.courses.find((c) => c.id !== subj.courseId && c.degreeId === subj.degreeId)!;
   assert.ok(!buildIcsCalendarContent(withExams, subj.semesterId, { type: 'course', id: other.id }).includes('EXAMEN: Psicología del desarrollo'), 'No debe salir en otro curso');
   // Calendario solo de exámenes: por titulación, curso y docente; con una asignatura borrada no falla.
@@ -1407,7 +1401,7 @@ runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría,
   assert.equal((onlyDegree.match(/BEGIN:VEVENT/g) ?? []).length, 3);
   assert.ok(!onlyDegree.includes('RRULE:FREQ=WEEKLY'), 'Solo exámenes, sin clases');
   assert.equal((buildExamsIcsContent(withExams, { type: 'degree', id: 'deg-edpri' }).match(/BEGIN:VEVENT/g) ?? []).length, 0);
-  assert.equal((buildExamsIcsContent(withExams, { type: 'course', id: subj.courseId }).match(/BEGIN:VEVENT/g) ?? []).length, 1);
+  assert.equal((buildExamsIcsContent(withExams, { type: 'course', id: subj.courseId }).match(/BEGIN:VEVENT/g) ?? []).length, 3);
   const teacher = withExams.subjects.find((x) => x.id === subj.id)!.professorId;
   if (teacher) assert.ok((buildExamsIcsContent(withExams, { type: 'professor', id: teacher }).match(/BEGIN:VEVENT/g) ?? []).length >= 1);
   const orphaned: AppState = { ...withExams, subjects: withExams.subjects.filter((x) => x.id !== subj.id) };
@@ -1416,6 +1410,65 @@ runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría,
   assert.ok(!validateState({ ...withExams, config: { ...withExams.config, exams: [{ ...withExams.config.exams![0], subjectName: 'x\u0000y' }] } }).valid, 'Caracteres de control');
   return 'lectura, asignación, validación y .ics OK';
 });
+
+runTest('Calendario de exámenes propio: incidencias, aulas y propuesta automática', () => {
+  const seed = createSeedState();
+  const degreeId = 'deg-edsoc';
+  const base: AppState = { ...seed, config: { ...seed.config, exams: [], examCalls: { ord1: { from: '2027-01-11', to: '2027-02-05' } } } };
+  // Las aulas del PDF («1.1», «A16») se reconocen frente a las de la aplicación («AULA 1.1»).
+  assert.equal(matchRoom(seed.rooms, '1.1')?.id, 'room-11');
+  assert.equal(matchRoom(seed.rooms, 'aula a11')?.id, 'room-a11');
+  assert.equal(matchRoom(seed.rooms, 'inexistente'), undefined);
+  const units = subjectUnits(base, degreeId);
+  assert.ok(units.length > 5 && units.every((u) => u.subjectIds.length >= 1));
+
+  // La propuesta es determinista, cae en días laborables de la convocatoria y no repite aula a la misma hora.
+  const a = proposeExams(base, { degreeId, call: 'ord1', starts: [9, 12], duration: 2, minGapDays: 1 });
+  const b = proposeExams(base, { degreeId, call: 'ord1', starts: [9, 12], duration: 2, minGapDays: 1 });
+  assert.deepEqual(a.entries, b.entries);
+  assert.ok(a.entries.length > 0 && a.entries.every((e) => e.source === 'auto' && e.date >= '2027-01-11' && e.date <= '2027-02-05'));
+  assert.ok(a.entries.every((e) => ![0, 6].includes(new Date(`${e.date}T00:00:00Z`).getUTCDay())), 'sin fines de semana');
+  const slots = new Set<string>();
+  for (const e of a.entries) { const k = `${e.date}|${e.startHour}|${e.roomId}`; assert.ok(!slots.has(k), 'aula repetida'); slots.add(k); }
+  assert.ok(new Set(a.entries.map((e) => e.date)).size >= 8, 'reparte los exámenes por la convocatoria');
+  // Solo asignaturas del semestre de la convocatoria.
+  assert.ok(a.entries.every((e) => e.subjectIds.every((id) => base.subjects.find((s) => s.id === id)!.semesterId === 'S1')));
+
+  // Aplicada la propuesta, sus incidencias no incluyen choques de aula ni de grupo a la misma hora, y pasa la validación.
+  const applied: AppState = { ...base, config: { ...base.config, exams: a.entries } };
+  assert.ok(validateState(applied).valid, 'la propuesta es un estado válido');
+  assert.equal(examIssues(applied).filter((i) => i.kind === 'room' || i.kind === 'course').length, 0);
+  // No vuelve a proponer lo que ya tiene examen.
+  assert.equal(proposeExams(applied, { degreeId, call: 'ord1', starts: [9], duration: 2, minGapDays: 1 }).entries.length, 0);
+
+  // Incidencias: mismo curso a la misma hora, aula repetida, fin de semana y fuera de convocatoria.
+  const [u1, u2] = units.filter((u) => u.year === 1 && base.subjects.find((s) => s.id === u.subjectIds[0])!.semesterId === 'S1');
+  const mk = (id: string, u: typeof u1, date: string, s: number, e: number, room: string) => ({
+    id, degreeId, call: 'ord1' as const, date, subjectName: u.label, subjectIds: u.subjectIds, courseIds: u.courseIds, startHour: s, endHour: e, room, source: 'manual' as const,
+  });
+  const clash: AppState = { ...base, config: { ...base.config, exams: [
+    mk('ex-t1', u1, '2027-01-12', 9, 11, 'AULA 1.1'), mk('ex-t2', u2, '2027-01-12', 10, 12, 'aula 1.1'),
+    mk('ex-t3', u1, '2027-01-16', 9, 11, 'AULA 1.2'), mk('ex-t4', u2, '2027-03-01', 9, 11, 'AULA 2.1'),
+  ] } };
+  const kinds = new Set(examIssues(clash).map((i) => i.kind));
+  for (const k of ['course', 'room', 'weekend', 'window']) assert.ok(kinds.has(k as never), `falta incidencia ${k}`);
+  assert.ok(examIssues(clash).filter((i) => i.severity === 'error').length >= 1);
+  // Sin exámenes no hay incidencias, y una convocatoria sin fechas no propone nada ni lanza error.
+  assert.equal(examIssues(base).length, 0);
+  assert.equal(proposeExams({ ...base, config: { ...base.config, examCalls: {} } }, { degreeId, call: 'ord2', starts: [9], duration: 2, minGapDays: 1 }).entries.length, 0);
+  // Origen y aula opcionales se validan.
+  assert.ok(!validateState({ ...base, config: { ...base.config, exams: [{ ...mk('ex-t9', u1, '2027-01-12', 9, 11, 'x'), source: 'otro' as never }] } }).valid);
+  return `${a.entries.length} exámenes propuestos, incidencias y aulas OK`;
+});
+
+console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
+let failed = 0;
+for (const r of results) {
+  const icon = r.passed ? 'PASS' : 'FAIL';
+  console.log(`[${icon}] ${r.name} (${r.ms}ms)`);
+  console.log(`       ${r.detail}`);
+  if (!r.passed) failed++;
+}
 
 console.log(`\nResultado: ${results.length - failed}/${results.length} pruebas superadas.\n`);
 

@@ -49,6 +49,8 @@ export function validateState(raw: unknown): {valid:boolean; data?:AppState; err
         if(e.startHour!==undefined){num(e.startHour,'examen.hora inicial');num(e.endHour,'examen.hora final');if(e.startHour>=e.endHour||e.endHour>24)fail('examen: horas inválidas');}
         for(const f of ['hourText','room','section']){if(e[f]!==undefined){str(e[f],'examen.'+f,true);if(e[f].length>250||/[\x00-\x1f\x7f]/.test(e[f]))fail('examen: texto inválido en '+f);}}
         if(e.oral!==undefined&&typeof e.oral!=='boolean')fail('examen: «oral» debe ser verdadero o falso');
+        if(e.roomId!==undefined)str(e.roomId,'examen.aula');
+        if(e.source!==undefined)en(e.source,['pdf','manual','auto'],'examen.origen');
       }
     }
     if(cfg.examCalls!==undefined){

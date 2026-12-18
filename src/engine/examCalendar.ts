@@ -165,7 +165,6 @@ function groupLetters(tokens:LayoutToken[]):string[]{
  return out;
 }
 
-export const MAX_ROWS=3000;
 const NOISE_RE=/^\s*\*?\s*(horarios|primer\s+semestre|segundo\s+semestre|\(del\b|gp\s*:|gi\s*:|\d\s?º\s+.*(asignaturas|menci[oó]n)|convocatoria)/i;
 const CONNECTOR=/(?:^|\s)(?:y|e|o|de|del|la|las|el|los|en|con|para|por|a|al|un|una|su|sus|que|desde|sobre|entre)$/i;
 type Segment={name:string;a:number;b:number};
@@ -376,7 +375,6 @@ export function parseExamLayout(pages:PageLayout[]):ParsedExams{
    }
   }
  });
- if(result.rows.length>MAX_ROWS){result.problems.push(`El PDF produce más de ${MAX_ROWS} exámenes; se ignoran los sobrantes.`);result.rows.length=MAX_ROWS;}
  if(result.rows.length===0)result.problems.push('No se ha encontrado ningún examen en el PDF. Compruebe que es el calendario de exámenes de la Facultad.');
  return result;
 }

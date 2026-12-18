@@ -104,7 +104,6 @@ function simpleOps(fnArray:number[],argsArray:unknown[],OPS:PdfOps):SimpleOp[]{
 }
 
 /** Texto con posición y bordes de cada página, para leer tablas con celdas combinadas. */
-const MAX_PAGE_OPS=400000,MAX_PAGE_RULES=20000;
 export async function readPdfLayout(file:File):Promise<PageLayout[]>{
  if(file.size>PDF_LIMITS.bytes)throw new Error(`El PDF pesa ${(file.size/1048576).toFixed(1)} MB; el máximo admitido es ${PDF_LIMITS.bytes/1048576} MB.`);
  const data=new Uint8Array(await file.arrayBuffer());
@@ -134,10 +133,7 @@ export async function readPdfLayout(file:File):Promise<PageLayout[]>{
    for(const t of tokens)chars+=t.text.length;
    if(chars>PDF_LIMITS.chars)throw new Error('El PDF contiene demasiado texto para ser un calendario de exámenes.');
    const list=page.getOperatorList?await page.getOperatorList():{fnArray:[],argsArray:[]};
-   if(list.fnArray.length>MAX_PAGE_OPS)throw new Error('El PDF tiene páginas demasiado complejas para ser un calendario de exámenes.');
-   const rules=rulesFromOps(simpleOps(list.fnArray,list.argsArray,ops),ops);
-   if(rules.length>MAX_PAGE_RULES)throw new Error('El PDF tiene demasiados trazos de tabla para ser un calendario de exámenes.');
-   pages.push({tokens,rules});
+   pages.push({tokens,rules:rulesFromOps(simpleOps(list.fnArray,list.argsArray,ops),ops)});
    page.cleanup?.();
   }
   if(pages.every(p=>p.tokens.length===0))throw new Error('El PDF no contiene texto (parece una imagen escaneada). Descargue la versión original.');

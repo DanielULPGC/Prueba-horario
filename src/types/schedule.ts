@@ -77,6 +77,8 @@ export interface ExamEntry {
   room?: string; // Aula tal como figura en el PDF
   oral?: boolean;
   section?: string; // Tabla del PDF (p. ej. «3º EDUCACIÓN PRIMARIA»)
+  roomId?: string; // Aula de la aplicación, si se ha elegido o se ha reconocido
+  source?: 'pdf' | 'manual' | 'auto'; // De dónde viene: importado del PDF, creado a mano o propuesto por la aplicación
 }
 
 export interface FacultyConfig {
