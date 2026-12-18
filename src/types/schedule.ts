@@ -59,6 +59,26 @@ export interface SubjectDateChange {
   note?: string;
 }
 
+export type ExamCallId = 'special' | 'ord1' | 'ord2' | 'extra';
+
+/** Un examen del calendario de exámenes de la Facultad (se importa del PDF por titulación). */
+export interface ExamEntry {
+  id: string;
+  degreeId: string;
+  call: ExamCallId;
+  date: string; // YYYY-MM-DD
+  subjectName: string; // Tal como figura en el PDF
+  subjectIds: string[]; // Asignaturas de la aplicación a las que corresponde
+  courseIds: string[]; // Cursos o grupos a los que afecta (se deducen de las asignaturas)
+  groups?: string[]; // Grupos que indica el PDF (C, D… o 1, 2)
+  startHour?: number;
+  endHour?: number;
+  hourText?: string; // Hora tal como figura en el PDF (p. ej. «*» cuando no se concreta)
+  room?: string; // Aula tal como figura en el PDF
+  oral?: boolean;
+  section?: string; // Tabla del PDF (p. ej. «3º EDUCACIÓN PRIMARIA»)
+}
+
 export interface FacultyConfig {
   universityName: string;
   universityShort: string;
@@ -70,6 +90,8 @@ export interface FacultyConfig {
   semesters: Record<SemesterId, SemesterConfig>;
   nonTeachingPeriods?: NonTeachingPeriod[];
   subjectDateChanges?: SubjectDateChange[];
+  exams?: ExamEntry[];
+  examCalls?: Partial<Record<ExamCallId, { from: string; to: string }>>;
 }
 
 export interface Degree {

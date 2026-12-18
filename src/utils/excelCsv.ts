@@ -34,6 +34,8 @@ import {
 import { buildCalendar, parseSpanishDateRange } from '../engine/teachingDates';
 import { semesterContext, sessionOccurrence } from '../engine/occurrences';
 import { changeAppliesTo, dateText } from '../engine/subjectDateChanges';
+import { EXAM_CALL_LABEL } from '../engine/examCalendar';
+import { examInvolvesProfessor, examSemester, examSubjects } from '../engine/examPlan';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB safety limit
 
@@ -860,6 +862,21 @@ export function buildIcsCalendarContent(
     );
     emitMoved();
   });
+
+  // Exámenes importados del calendario de exámenes de la Facultad (sin exámenes, el resultado no cambia).
+  (state.config.exams??[]).filter(e=>examSemester(state,e)===semesterId&&(filter.type==='course'?e.courseIds.includes(filter.id):examInvolvesProfessor(state,e,filter.id)))
+    .sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id)).forEach(e=>{
+      const day=new Date(e.date+'T00:00:00Z');
+      const timed=e.startHour!==undefined&&e.endHour!==undefined;
+      const uid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,'examen',e.id]))).map(b=>b.toString(16).padStart(2,'0')).join('');
+      const next=new Date(day.getTime()+86400000);
+      const ymd=(d:Date)=>`${d.getUTCFullYear()}${pad(d.getUTCMonth()+1)}${pad(d.getUTCDate())}`;
+      const names=examSubjects(state,e).map(s=>s.name);
+      const desc=[`Convocatoria: ${EXAM_CALL_LABEL[e.call]}`,e.groups?.length?`Grupo(s): ${e.groups.join(', ')}`:'',e.oral?'Examen oral':'',!timed&&e.hourText&&e.hourText!=='*'?`Hora: ${e.hourText}`:'',!timed?'Hora y aula por confirmar en el calendario de exámenes':'',names.length>1?`Asignaturas: ${names.join('; ')}`:'','BORRADOR SIN APROBACIÓN INSTITUCIONAL'].filter(Boolean).join(' | ');
+      lines.push('BEGIN:VEVENT',`UID:${uid}@educ.ulpgc.es`,`DTSTAMP:${dtStamp}`,
+        ...(timed?[`DTSTART;TZID=Atlantic/Canary:${fmtDate(day,e.startHour!)}`,`DTEND;TZID=Atlantic/Canary:${fmtDate(day,e.endHour!)}`]:[`DTSTART;VALUE=DATE:${ymd(day)}`,`DTEND;VALUE=DATE:${ymd(next)}`]),
+        'STATUS:TENTATIVE',`SUMMARY:${escapeIcs(`EXAMEN${e.oral?' ORAL':''}: ${e.subjectName}`)}`,`LOCATION:${escapeIcs(e.room??'')}`,`DESCRIPTION:${escapeIcs(desc)}`,'END:VEVENT');
+    });
 
   lines.push('END:VCALENDAR');
   return lines.map(foldIcsLine).join('\r\n')+'\r\n';

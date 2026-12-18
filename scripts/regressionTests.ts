@@ -28,6 +28,9 @@ import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncD
 import { AppState, Professor, ScheduledSession, Subject } from '../src/types/schedule';
 import { zipSync, strToU8 } from 'fflate';
 import { peopleOfCell } from '../src/engine/equipoDocenteWord';
+import { parseDate, parseExamLayout, parseHours, parseWindow } from '../src/engine/examCalendar';
+import { guessDegreeId, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
+import type { PageLayout } from '../src/utils/pdfLayout';
 import { chainReplacement, kindsOf, reconcileSessions, replaceInSubject } from '../src/engine/teachingTeam';
 import { docxSheets } from '../src/utils/docxReader';
 import { parseOfficialCalendar, planCalendarImport } from '../src/engine/officialCalendar';
@@ -1163,7 +1166,7 @@ runTest('Pendientes: guía del curso, marcas en el cuadrante y resumen de lo cam
 
   // Guía del curso: todos los pasos existen, y los de profesorado reflejan los datos.
   const checks = courseChecks(st, 0);
-  assert.deepEqual(checks.map((c) => c.id), ['official', 'range', 'holidays', 'periods', 'teachers', 'conflicts']);
+  assert.deepEqual(checks.map((c) => c.id), ['official', 'exams', 'range', 'holidays', 'periods', 'teachers', 'conflicts']);
   assert.equal(checks[0].done, null, 'El PDF oficial es opcional');
   const teachers = checks.find((c) => c.id === 'teachers')!;
   assert.equal(teachers.done, subjectsWithoutTeacher(st).length === 0);
@@ -1312,6 +1315,96 @@ for (const r of results) {
   console.log(`       ${r.detail}`);
   if (!r.passed) failed++;
 }
+runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría, asignación, validación y .ics', () => {
+  // Fechas y horas del PDF (con año de 2 o 4 cifras) y ventanas de convocatoria.
+  assert.equal(parseDate('01/10/2026'), '2026-10-01');
+  assert.equal(parseDate('8/1/27'), '2027-01-08');
+  assert.equal(parseDate('31/02/2027'), null);
+  assert.deepEqual(parseWindow('Del 8 al 25 de enero', 2026), { from: '2027-01-08', to: '2027-01-25' });
+  assert.deepEqual(parseWindow('Del 14 de septiembre al 20 de noviembre', 2026), { from: '2026-09-14', to: '2026-11-20' });
+  assert.deepEqual(parseHours('9-11'), { start: 9, end: 11 });
+  assert.deepEqual(parseHours('*'), {});
+
+  // PDF sintético: portada y una tabla de 3 filas con bordes dibujados como rectángulos finos (datos inventados).
+  const tok = (text: string, x: number, y: number) => ({ text, x, y, w: text.length * 5, h: 8 });
+  const hr = (x0: number, x1: number, y: number) => ({ x0, x1, y0: y - 0.5, y1: y + 0.5 });
+  const vr = (x: number, y0: number, y1: number) => ({ x0: x - 0.5, x1: x + 0.5, y0, y1 });
+  const cover: PageLayout = { rules: [], tokens: [
+    tok('EXÁMENES', 200, 500), tok('GRADO EDUCACIÓN SOCIAL', 200, 480), tok('CURSO 2026-2027', 200, 460),
+    tok('EXÁMENES CONVOCATORIA ORDINARIA PRIMER SEMESTRE (Del 8 al 25 de enero)', 50, 300),
+  ] };
+  const xs = [50, 300, 380, 450, 520];
+  const rowYs = [688, 648, 608, 568];
+  const table: PageLayout = {
+    tokens: [
+      tok('EXÁMENES CONVOCATORIA ORDINARIA PRIMER SEMESTRE', 100, 780), tok('1º EDUCACIÓN SOCIAL', 60, 740),
+      tok('Asignatura', 60, 700), tok('Día', 310, 700), tok('Hora', 390, 700), tok('Aula', 460, 700),
+      tok('Psicología del desarrollo y del aprendizaje', 60, 664), tok('08/01/2027', 310, 664), tok('9-11', 390, 664), tok('A11', 460, 664),
+      tok('Sociología y antropología', 60, 624), tok('11/01/2027', 310, 624), tok('9-11', 390, 624), tok('A11', 460, 624),
+      tok('Inglés en contextos socioeducativos B1+', 60, 592), tok('(oral)', 60, 582), tok('15/01/2027', 310, 584), tok('*', 390, 584), tok('A12', 460, 584),
+    ],
+    rules: [
+      ...[710, 690, ...rowYs.slice(0), 568].map((y) => hr(50, 520, y)),
+      ...xs.map((x) => vr(x, 568, 710)),
+    ],
+  };
+  const parsed = parseExamLayout([cover, table]);
+  assert.equal(parsed.academicYear, '2026-2027');
+  assert.equal(parsed.degreeText, 'GRADO EDUCACIÓN SOCIAL');
+  assert.deepEqual(parsed.calls.ord1, { from: '2027-01-08', to: '2027-01-25' });
+  assert.equal(parsed.rows.length, 3, JSON.stringify(parsed.problems));
+  assert.deepEqual(parsed.rows.map((r) => r.date), ['2027-01-08', '2027-01-11', '2027-01-15']);
+  assert.deepEqual(parsed.rows.map((r) => r.room), ['A11', 'A11', 'A12']);
+  assert.deepEqual(parsed.rows.map((r) => r.start), [9, 9, undefined]);
+  assert.deepEqual(parsed.rows.map((r) => r.oral), [false, false, true]);
+  assert.ok(parsed.rows[2].subject.startsWith('Inglés en contextos') && !/oral/i.test(parsed.rows[2].subject), parsed.rows[2].subject);
+  assert.equal(parsed.rows[0].year, 1);
+
+  // Asignación a las asignaturas de la aplicación.
+  const st: AppState = structuredClone(seed);
+  const degreeId = guessDegreeId(st, parsed.degreeText);
+  assert.equal(degreeId, 'deg-edsoc');
+  assert.equal(guessDegreeId(st, 'DOBLE GRADO EDUCACIÓN INFANTIL Y EDUCACIÓN PRIMARIA'), 'deg-doble');
+  assert.equal(normalizeName('1ºC COMUNICACIÓN ORAL Y ESCRITA (GP)'), normalizeName('Comunicación oral y escrita'));
+  const planned = planExams(st, degreeId!, parsed);
+  assert.deepEqual(planned.map((p) => p.status), ['ok', 'ok', 'ok'], JSON.stringify(planned.map((p) => p.reason)));
+  assert.ok(planned.every((p) => p.subjectIds.length === 1));
+  const none = matchExam(st, degreeId!, { ...parsed.rows[0], subject: 'Asignatura que no existe en ninguna parte' });
+  assert.equal(none.status, 'none');
+  assert.equal(none.subjectIds.length, 0);
+
+  // Importar es un solo cambio; reimportar la titulación reemplaza, no duplica; quitar filas las deja fuera.
+  const plan = planExamImport(st, degreeId!, parsed, planned, {}, new Set());
+  assert.ok(plan.patch?.exams?.length === 3 && plan.skipped === 0);
+  const withExams: AppState = { ...st, config: { ...st.config, ...plan.patch! } };
+  assert.equal(validateState(withExams).valid, true, validateState(withExams).error ?? '');
+  const again = planExamImport(withExams, degreeId!, parsed, planExams(withExams, degreeId!, parsed), {}, new Set([planned[0].key]));
+  assert.equal(again.patch?.exams?.length, 2, 'Una nueva importación sustituye a la anterior');
+  assert.equal(planExamImport(st, degreeId!, parsed, planned, {}, new Set(planned.map((p) => p.key))).patch, null, 'Sin filas no hay cambio');
+
+  // Validación: se rechazan fechas imposibles, convocatorias desconocidas y horas incoherentes.
+  const badExam = (patch: object): AppState => ({ ...withExams, config: { ...withExams.config, exams: [{ ...withExams.config.exams![0], ...patch }] } });
+  assert.ok(!validateState(badExam({ date: '2027-02-31' })).valid, 'Fecha imposible');
+  assert.ok(!validateState(badExam({ call: 'otra' })).valid, 'Convocatoria desconocida');
+  assert.ok(!validateState(badExam({ startHour: 12, endHour: 10 })).valid, 'Horas invertidas');
+  assert.ok(!validateState(badExam({ degreeId: 'no-existe' })).valid, 'Titulación inexistente');
+
+  // .ics: sin exámenes no cambia; con exámenes salen en el curso y el docente de la asignatura, sin duplicar en otros cursos.
+  const subj = st.subjects.find((x) => x.id === planned[0].subjectIds[0])!;
+  const strip = (s: string) => s.split('\r\n').filter((l) => !l.startsWith('DTSTAMP')).join('\n');
+  const baseIcs = strip(buildIcsCalendarContent(st, subj.semesterId, { type: 'course', id: subj.courseId }));
+  const emptyIcs = strip(buildIcsCalendarContent({ ...st, config: { ...st.config, exams: [], examCalls: {} } }, subj.semesterId, { type: 'course', id: subj.courseId }));
+  assert.equal(emptyIcs, baseIcs, 'Sin exámenes el .ics debe ser idéntico');
+  const examIcs = buildIcsCalendarContent(withExams, subj.semesterId, { type: 'course', id: subj.courseId });
+  assert.ok(examIcs.includes('SUMMARY:EXAMEN: Psicología del desarrollo y del aprendizaje') && examIcs.includes('DTSTART;TZID=Atlantic/Canary:20270108T090000'), 'El examen debe salir con su hora');
+  const english = st.subjects.find((x) => x.id === planned[2].subjectIds[0])!;
+  const englishIcs = buildIcsCalendarContent(withExams, english.semesterId, { type: 'course', id: english.courseId });
+  assert.ok(englishIcs.includes('SUMMARY:EXAMEN ORAL: Inglés en contextos') && englishIcs.includes('DTSTART;VALUE=DATE:20270115'), 'Un examen oral sin hora sale como evento de día completo');
+  const other = st.courses.find((c) => c.id !== subj.courseId && c.degreeId === subj.degreeId)!;
+  assert.ok(!buildIcsCalendarContent(withExams, subj.semesterId, { type: 'course', id: other.id }).includes('EXAMEN: Psicología del desarrollo'), 'No debe salir en otro curso');
+  return 'lectura, asignación, validación y .ics OK';
+});
+
 console.log(`\nResultado: ${results.length - failed}/${results.length} pruebas superadas.\n`);
 
 if (failed > 0) {

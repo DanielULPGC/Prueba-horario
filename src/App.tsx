@@ -290,7 +290,7 @@ export default function App() {
     await versionHistory.add({ id: `v-${crypto.randomUUID()}`, name: `Curso ${state.config.academicYear || 'anterior'}`, note: 'Guardada al preparar un curso nuevo.', created: new Date().toISOString(), state: structuredClone(state), weekly: structuredClone(weekly.ledgers) });
     if (!weekly.replaceAll({})) throw new Error('No se pudo vaciar el registro semanal; el curso no se ha cambiado.');
     const { S1: first, S2: second } = state.config.semesters;
-    store.updateConfig({ academicYear: year, nonTeachingPeriods: [], subjectDateChanges: [], semesters: { S1: { ...first, dateRange: S1 }, S2: { ...second, dateRange: S2 } } }, 'all');
+    store.updateConfig({ academicYear: year, nonTeachingPeriods: [], subjectDateChanges: [], exams: [], examCalls: {}, semesters: { S1: { ...first, dateRange: S1 }, S2: { ...second, dateRange: S2 } } }, 'all');
     setDraft(null);
     setShowNewCourse(false);
     setSemesterId('S1');

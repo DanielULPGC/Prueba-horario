@@ -25,6 +25,10 @@ export function courseChecks(state:AppState,conflictErrors:number):Check[]{
  out.push({id:'official',title:'Calendario oficial de la ULPGC (PDF)',done:null,target:'calendar',action:'Abrir Calendario',items:[],
   detail:'Opcional. Al subir el PDF se rellenan las fechas de cada semestre y las vacaciones. Los festivos del BOE y del BOC no vienen en él.'});
 
+ const exams=state.config.exams??[];
+ out.push({id:'exams',title:'Calendario de exámenes (PDF)',done:exams.length>0?true:null,target:'calendar',action:'Abrir Calendario',items:[],
+  detail:exams.length>0?`${exams.length} exámenes importados; salen en las exportaciones .ics.`:'Opcional. Suba los PDF de exámenes de cada titulación y saldrán en las exportaciones del calendario (.ics).'});
+
  const bad=SEMESTERS.filter(s=>{const c=semesterCalendar(state,s);return !c||!fitsAllWeeks(c);});
  out.push({id:'range',title:'Fechas de los semestres',done:bad.length===0,target:'calendar',action:'Abrir Calendario',items:[],
   detail:bad.length===0?'Las fechas se leen y caben las 15 semanas lectivas.':`Revise ${bad.map(semName).join(' y ')}: las fechas no se leen o no caben las 15 semanas lectivas.`});

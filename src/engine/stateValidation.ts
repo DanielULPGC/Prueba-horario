@@ -35,6 +35,25 @@ export function validateState(raw: unknown): {valid:boolean; data?:AppState; err
       if(c.toStartHour!==undefined){num(c.toStartHour,'cambio puntual.hora inicial');num(c.toEndHour,'cambio puntual.hora final');if(c.toStartHour>=c.toEndHour||c.toEndHour>24||Math.abs(c.toStartHour*60-Math.round(c.toStartHour*60))>1e-8||Math.abs(c.toEndHour*60-Math.round(c.toEndHour*60))>1e-8)fail('cambio puntual: horas inválidas');}
       if(c.note!==undefined){str(c.note,'cambio puntual.nota',true);if(c.note.length>200||/[\x00-\x1f\x7f]/.test(c.note))fail('cambio puntual: nota demasiado larga o con caracteres de control');}
     }
+    if(cfg.exams!==undefined){
+      const isoDay=(x:any,p:string)=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x)||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)fail(p+': fecha inválida');};
+      const examIds=new Set<string>();
+      for(const e of table(cfg.exams,'exámenes')){
+        str(e.id,'examen.id');if(!/^[A-Za-z0-9_.-]{1,80}$/.test(e.id)||examIds.has(e.id))fail('Identificador de examen inválido o repetido');examIds.add(e.id);
+        ref(e.degreeId,degreeIds,'examen.titulación');en(e.call,['special','ord1','ord2','extra'],'examen.convocatoria');isoDay(e.date,'examen.fecha');
+        str(e.subjectName,'examen.asignatura');if(e.subjectName.length>250||/[\x00-\x1f\x7f]/.test(e.subjectName))fail('examen: nombre de asignatura inválido');
+        for(const f of ['subjectIds','courseIds'])for(const v of arr(e[f],'examen.'+f))str(v,'examen.'+f);
+        if(e.groups!==undefined)for(const g of arr(e.groups,'examen.grupos'))str(g,'examen.grupo');
+        if((e.startHour===undefined)!==(e.endHour===undefined))fail('examen: indique hora de inicio y de fin, o ninguna');
+        if(e.startHour!==undefined){num(e.startHour,'examen.hora inicial');num(e.endHour,'examen.hora final');if(e.startHour>=e.endHour||e.endHour>24)fail('examen: horas inválidas');}
+        for(const f of ['hourText','room','section']){if(e[f]!==undefined){str(e[f],'examen.'+f,true);if(e[f].length>250||/[\x00-\x1f\x7f]/.test(e[f]))fail('examen: texto inválido en '+f);}}
+        if(e.oral!==undefined&&typeof e.oral!=='boolean')fail('examen: «oral» debe ser verdadero o falso');
+      }
+    }
+    if(cfg.examCalls!==undefined){
+      const calls=obj(cfg.examCalls,'convocatorias');
+      for(const [k,v] of Object.entries(calls)){en(k,['special','ord1','ord2','extra'],'convocatoria');const w=obj(v,'convocatoria');for(const f of ['from','to'])if(typeof w[f]!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(w[f]))fail('convocatoria: fecha inválida');}
+    }
     for(const d of degrees)textFields(d,['name','shortName','code'],'titulación');
     for(const r of rooms){textFields(r,['name','shortName','building'],'aula');en(r.type,Object.keys(ROOM_TYPE_LABELS),'aula.tipo');num(r.capacity,'aula.capacidad',0,true);}
     for(const p of profs){
