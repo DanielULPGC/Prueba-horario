@@ -1,0 +1,87 @@
+import { useMemo, useState } from 'react';
+import { Download } from 'lucide-react';
+import type { AppState, FacultyConfig } from '../types/schedule';
+import { ExamCalendarImport } from './ExamCalendarImport';
+import { exportExamsIcs } from '../utils/excelCsv';
+
+const card = 'bg-white border border-slate-200 rounded-xl p-5 space-y-3';
+const select = 'block mt-1 min-h-10 border border-slate-300 rounded-lg px-2 text-sm';
+
+interface Props {
+  state: AppState;
+  onUpdateConfig: (patch: Partial<FacultyConfig>) => void;
+  notify: (message: string) => void;
+}
+
+/** Apartado propio del calendario de exámenes: importar los PDF, revisar el listado y descargar los exámenes en .ics. */
+export function ExamsView({ state, onUpdateConfig, notify }: Props) {
+  const exams = state.config.exams ?? [];
+  const [kind, setKind] = useState<'degree' | 'course' | 'professor'>('degree');
+  const [target, setTarget] = useState('');
+  const [error, setError] = useState('');
+
+  // Solo se ofrecen los destinos que tienen algún examen.
+  const options = useMemo(() => {
+    if (kind === 'degree') {
+      const ids = new Set(exams.map((e) => e.degreeId));
+      return state.degrees.filter((d) => ids.has(d.id)).map((d) => ({ id: d.id, label: d.shortName }));
+    }
+    if (kind === 'course') {
+      const ids = new Set(exams.flatMap((e) => e.courseIds));
+      return state.courses.filter((c) => ids.has(c.id)).map((c) => ({ id: c.id, label: c.fullTitle }));
+    }
+    const subjectIds = new Set(exams.flatMap((e) => e.subjectIds));
+    const people = new Set<string>();
+    for (const s of state.subjects) {
+      if (!subjectIds.has(s.id)) continue;
+      if (s.professorId) people.add(s.professorId);
+      (s.teamIds ?? []).forEach((id) => people.add(id));
+      state.sessions.filter((x) => x.subjectId === s.id && x.professorId).forEach((x) => people.add(x.professorId));
+    }
+    return state.professors.filter((p) => people.has(p.id)).map((p) => ({ id: p.id, label: p.name }));
+  }, [kind, exams, state.degrees, state.courses, state.subjects, state.professors, state.sessions]);
+  const chosen = options.some((o) => o.id === target) ? target : (options[0]?.id ?? '');
+
+  const download = () => {
+    setError('');
+    try { exportExamsIcs(state, { type: kind, id: chosen }); notify('Calendario de exámenes descargado (borrador).'); }
+    catch (e) { setError(e instanceof Error ? e.message : 'No se ha podido generar el calendario.'); }
+  };
+
+  return (
+    <div className="space-y-5 max-w-4xl">
+      <div>
+        <h2 className="text-xl font-bold text-slate-900">Exámenes</h2>
+        <p className="text-sm text-slate-600">Calendario de exámenes de las cuatro convocatorias del curso {state.config.academicYear}.</p>
+      </div>
+      <ExamCalendarImport state={state} onApply={onUpdateConfig} notify={notify} />
+      <section className={card} aria-labelledby="exams-export-title">
+        <h3 id="exams-export-title" className="font-bold text-slate-900">Descargar los exámenes (.ics)</h3>
+        <p className="text-sm text-slate-600">
+          Un calendario solo con exámenes, para una titulación, un curso o un docente. Los exámenes también salen en las exportaciones de horario de cada curso y docente.
+        </p>
+        {exams.length === 0 ? <p className="text-sm text-amber-900">Todavía no hay exámenes importados.</p> : (
+          <div className="flex flex-wrap items-end gap-3">
+            <label className="text-sm font-medium text-slate-700">Para
+              <select className={select} value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setTarget(''); }}>
+                <option value="degree">Una titulación</option>
+                <option value="course">Un curso o grupo</option>
+                <option value="professor">Un docente</option>
+              </select>
+            </label>
+            <label className="text-sm font-medium text-slate-700">Destino
+              <select className={`${select} max-w-xs`} value={chosen} onChange={(e) => setTarget(e.target.value)}>
+                {options.map((o) => <option key={o.id} value={o.id}>{o.label}</option>)}
+              </select>
+            </label>
+            <button type="button" onClick={download} disabled={!chosen}
+              className="min-h-10 inline-flex items-center gap-1.5 px-4 text-sm font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50">
+              <Download className="w-4 h-4" aria-hidden="true" /> Descargar .ics
+            </button>
+          </div>
+        )}
+        {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      </section>
+    </div>
+  );
+}
