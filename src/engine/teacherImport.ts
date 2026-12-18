@@ -6,6 +6,7 @@ import {semesterScopeErrors} from './semesterScope';
 import {teamOf} from './teachingTeam';
 import {isUlpgcTeaching,ulpgcTeachingRows} from './ulpgcTeaching';
 import {expandEquipoDocente} from './equipoDocenteWord';
+import {isMissingName} from './missingName';
 
 /** Plantilla principal: una fila por asignatura y persona. */
 export const TEAM_HEADERS=['oferta_id','codigo_asignatura','asignatura','grupo','semestre','docente','rol','modalidad','departamento'] as const;
@@ -156,6 +157,8 @@ export type TeacherImportPreview={
   newTeachers:number;newTeacherNames:string[];newAvailability:number;
   assignments:{offerId:string;teachers:string[];name:string;semester:SemesterId;group:string;sessions:number}[];
   changedSessions:number;rows:number;
+  /** Asignaturas del fichero cuya celda de docente está vacía o es un marcador («Por asignar»): se dejan como están. */
+  withoutTeacher:string[];
 };
 
 type Pending={offers:Subject[];members:string[];coordinator?:string;kinds:Map<SessionKind,Set<string>>};
@@ -165,15 +168,15 @@ type Pending={offers:Subject[];members:string[];coordinator?:string;kinds:Map<Se
  * Las filas con error se omiten y se informan; el resto puede aplicarse.
  */
 export function previewTeacherImport(base:AppState,tables:TeacherTable[],semesterScope?:SemesterId):TeacherImportPreview{
-  const p:TeacherImportPreview={base,candidate:base,errors:[],warnings:[],newTeachers:0,newTeacherNames:[],newAvailability:0,assignments:[],changedSessions:0,rows:0};
+  const p:TeacherImportPreview={base,candidate:base,errors:[],warnings:[],newTeachers:0,newTeacherNames:[],newAvailability:0,assignments:[],changedSessions:0,rows:0,withoutTeacher:[]};
   try{
     if(semesterScope!==undefined&&semesterScope!=='S1'&&semesterScope!=='S2')throw Error('Ámbito semestral inválido.');
     const check=validateState(base);if(!check.valid)throw Error(check.error);
     const expanded=expandEquipoDocente(base,tables,p.warnings).map(t=>isUlpgcTeaching(t.rows)?{name:t.name,rows:ulpgcTeachingRows(base,t.rows,p.warnings)}:t);
     const records=readTables(expanded,p.warnings,p.errors);
-    // Las filas de la plantilla sin nombre no cuentan.
-    p.rows=records.filter(r=>r.kind!=='team'||r.value.docente||r.value.docente_id).length;
-    if(!p.rows&&!p.errors.length)throw Error('El fichero no contiene ningún nombre. Escriba al menos uno en la columna «docente».');
+    // Las filas sin nombre de docente no cuentan ni dan error: la asignatura se queda como está.
+    p.rows=records.filter(r=>r.kind!=='team'||!isMissingName(r.value.docente??'')||r.value.docente_id).length;
+    if(!p.rows&&!p.errors.length)p.warnings.push('El fichero no contiene ningún nombre de docente: no hay nada que importar. Las asignaturas sin docente pueden quedar vacías y completarse después.');
 
     const teachers=new Map<string,Professor>(base.professors.map(t=>[t.id,{...t,availability:{...t.availability}}]));
     const created=new Set<string>(),touched=new Set<string>(),pending=new Map<string,Pending>();
@@ -212,14 +215,16 @@ export function previewTeacherImport(base:AppState,tables:TeacherTable[],semeste
       const v=record.value;
       if(v.curso_academico&&yearStart(v.curso_academico)!==yearStart(base.config.academicYear))throw Error(`Curso académico distinto de ${base.config.academicYear}.`);
       if(kind==='teachers'){
-        const label=v.docente??'';
-        if(!label)throw Error('Falta el nombre del docente.');
+        const label=isMissingName(v.docente??'')?'':(v.docente??'');
+        if(!label&&!v.docente_id){p.warnings.push(`${record.at}: fila sin nombre de docente; se omite.`);continue;}
+        if(!label&&!teachers.has(v.docente_id!)){p.warnings.push(`${record.at}: «${v.docente_id}» no está registrado y la fila no trae nombre; se omite.`);continue;}
         const hours=parseHours(v.horas??'');
         const id=resolve(v.docente_id??'',label,v.departamento??'',hours);
         const t=teachers.get(id)!;
         if(!created.has(id)&&(v.departamento&&t.department!==v.departamento||v.horas&&t.maxWeeklyHours!==hours))p.warnings.push(`${record.at}: ${t.name} ya existe; sus datos no se sustituyen.`);
       }else if(kind==='availability'){
-        const key=v.docente_id??v.docente??'';
+        const key=v.docente_id||(isMissingName(v.docente??'')?'':(v.docente??''));
+        if(!key){p.warnings.push(`${record.at}: fila de disponibilidad sin docente; se omite.`);continue;}
         const teacher=teachers.get(key)??[...teachers.values()].find(t=>norm(t.name)===norm(key));
         if(!teacher)throw Error(`Docente inexistente: «${key}».`);
         const day=norm(v.dia??'').toUpperCase(),slot=v.franja??'',status=norm(v.disponibilidad??'').replace(/ /g,'_');
@@ -229,8 +234,17 @@ export function previewTeacherImport(base:AppState,tables:TeacherTable[],semeste
         if(!teacher.availability[k]){teacher.availability[k]=status as AvailabilityStatus;p.newAvailability++;touched.add(teacher.id);}
       }else{
         const ids=v.docente_id?[v.docente_id]:[];
-        const names=(v.docente??'').split(/[\/|;]/).map(x=>x.trim()).filter(Boolean);
-        if(!ids.length&&!names.length)continue; // fila de la plantilla sin rellenar
+        const names=(v.docente??'').split(/[\/|;]/).map(x=>x.trim()).filter(x=>!isMissingName(x));
+        if(!ids.length&&!names.length){
+          // Sin nombre: no es un error. Se anota qué asignatura queda sin docente (si se reconoce) y se sigue.
+          try{
+            const o=findOffer(base,v);
+            const group=base.courses.find(c=>c.id===o.courseId)?.fullTitle??o.courseId;
+            const label=`${o.semesterId} · ${o.name} · ${group}`;
+            if((!semesterScope||o.semesterId===semesterScope)&&!p.withoutTeacher.includes(label))p.withoutTeacher.push(label);
+          }catch{/* fila de plantilla sin rellenar o asignatura no reconocida: no hay nada que decir */}
+          continue;
+        }
         const offer=findOffer(base,v);
         if(semesterScope&&offer.semesterId!==semesterScope)throw Error(`La asignatura es de ${offer.semesterId}; cambie de semestre para importarla.`);
         const role=norm(v.rol??''),mode=norm(v.modalidad??'');
@@ -320,7 +334,7 @@ export function previewTeacherImport(base:AppState,tables:TeacherTable[],semeste
       for(const [k,text] of keys(candidate))if(!old.has(k))p.warnings.push(`${sem} · ${text}`);
     }
     if(p.newTeachers||p.newAvailability||p.assignments.length)p.candidate=candidate;
-    else p.warnings.push('El fichero no aporta nada que no conste ya.');
+    else if(p.rows)p.warnings.push('El fichero no aporta nada que no conste ya.');
   }catch(e){p.errors.push(e instanceof Error?e.message:String(e));}
   return p;
 }

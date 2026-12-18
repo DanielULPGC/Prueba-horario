@@ -25,6 +25,16 @@ export function validateState(raw: unknown): {valid:boolean; data?:AppState; err
     if(cfg.nonTeachingPeriods!==undefined)for(const p of table(cfg.nonTeachingPeriods,'festivos')){textFields(p,['label','startDate','endDate'],'festivo');en(p.semesterId,['S1','S2'],'festivo.semestre');for(const d of [p.startDate,p.endDate])if(!/^\d{4}-\d{2}-\d{2}$/.test(d)||!Number.isFinite(Date.parse(d))||new Date(d).toISOString().slice(0,10)!==d)fail('Fecha no lectiva inválida');if(p.startDate>p.endDate)fail('Periodo no lectivo invertido');}
     const degrees=table(s.degrees,'titulaciones'), rooms=table(s.rooms,'aulas'), profs=table(s.professors,'docentes'), courses=table(s.courses,'cursos'), subjects=table(s.subjects,'asignaturas'), sessions=table(s.sessions,'sesiones');
     const degreeIds=ids(degrees),roomIds=ids(rooms),profIds=ids(profs),courseIds=ids(courses),subIds=ids(subjects);
+    if(cfg.subjectDateChanges!==undefined)for(const c of table(cfg.subjectDateChanges,'cambios puntuales')){
+      ref(c.subjectId,subIds,'cambio puntual.asignatura');
+      const isoDate=(x:any,p:string)=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x)||Number.isNaN(Date.parse(x+'T00:00:00Z'))||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)fail(p+': fecha inválida');};
+      isoDate(c.date,'cambio puntual.fecha');en(c.kind,['cancelled','moved'],'cambio puntual.tipo');
+      if(c.slotId!==undefined)ref(c.slotId,slotIds,'cambio puntual.franja');
+      if(c.kind==='moved'){isoDate(c.toDate,'cambio puntual.nueva fecha');}else if(c.toDate!==undefined)fail('cambio puntual: una cancelación no lleva nueva fecha');
+      if((c.toStartHour===undefined)!==(c.toEndHour===undefined))fail('cambio puntual: indique hora de inicio y de fin, o ninguna');
+      if(c.toStartHour!==undefined){num(c.toStartHour,'cambio puntual.hora inicial');num(c.toEndHour,'cambio puntual.hora final');if(c.toStartHour>=c.toEndHour||c.toEndHour>24||Math.abs(c.toStartHour*60-Math.round(c.toStartHour*60))>1e-8||Math.abs(c.toEndHour*60-Math.round(c.toEndHour*60))>1e-8)fail('cambio puntual: horas inválidas');}
+      if(c.note!==undefined){str(c.note,'cambio puntual.nota',true);if(c.note.length>200||/[\x00-\x1f\x7f]/.test(c.note))fail('cambio puntual: nota demasiado larga o con caracteres de control');}
+    }
     for(const d of degrees)textFields(d,['name','shortName','code'],'titulación');
     for(const r of rooms){textFields(r,['name','shortName','building'],'aula');en(r.type,Object.keys(ROOM_TYPE_LABELS),'aula.tipo');num(r.capacity,'aula.capacidad',0,true);}
     for(const p of profs){

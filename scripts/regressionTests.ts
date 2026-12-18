@@ -33,6 +33,8 @@ import { linesFromItems } from '../src/utils/pdfText';
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { withoutAllProfessors, teamOf } from '../src/engine/teachingTeam';
+import { planDateChange, staleChanges } from '../src/engine/subjectDateChanges';
+import { subjectClassDays } from '../src/engine/occurrences';
 
 interface TestResult {
   name: string;
@@ -811,9 +813,35 @@ runTest('Profesorado: toda asignatura admite docente y la plantilla vacia no cam
   });
   assert.deepEqual(failed.map((o) => o.id), []);
   const empty = previewTeacherImport(s, [{ name: 't', rows: teamTemplateRows(s) }]);
-  assert.match(empty.errors[0], /ningún nombre/);
+  assert.deepEqual(empty.errors, [], 'una plantilla sin nombres no es un error');
+  assert.match(empty.warnings.join(' '), /ningún nombre/);
   assert.equal(empty.candidate, s);
+  assert.ok(empty.withoutTeacher.length > 0, 'se informa de las asignaturas sin docente');
   return `${s.subjects.length} asignaturas`;
+});
+
+runTest('Docente sin nombre: celdas vacías o «Por asignar» no dan error ni crean docentes', () => {
+  const s = createSeedState();
+  const rows = teamTemplateRows(s).slice(0, 6);
+  const withNames = (names: string[]) => [rows[0], ...rows.slice(1, 1 + names.length).map((r, i) => { const x = [...r]; x[5] = names[i]; return x; })];
+  const p = previewTeacherImport(s, [{ name: 't', rows: withNames(['Ana Prueba', '', 'Por asignar', '-', ' Pendiente ']) }]);
+  assert.deepEqual(p.errors, []);
+  assert.equal(p.newTeachers, 1, 'solo Ana Prueba es una persona');
+  assert.deepEqual(p.newTeacherNames, ['Ana Prueba']);
+  assert.equal(p.withoutTeacher.length, 4);
+  assert.ok(p.assignments.length >= 1 && validateState(p.candidate).valid);
+  // Equipo con un marcador: se importa a la persona y se ignora el marcador.
+  const team = previewTeacherImport(s, [{ name: 't', rows: withNames(['Ana Prueba / Por asignar']) }]);
+  assert.deepEqual(team.errors, []);
+  assert.deepEqual(team.newTeacherNames, ['Ana Prueba']);
+  // Formato avanzado de docentes y disponibilidad: fila sin nombre = aviso, no error.
+  const adv = previewTeacherImport(s, [{ name: 'adv', rows: [['curso_academico', 'docente_id', 'nombre', 'departamento', 'max_horas_semana'], ['', '', '', 'Didáctica', ''], ['', 'd-uno', 'Eva Sol', '', '']] }]);
+  assert.deepEqual(adv.errors, []);
+  assert.equal(adv.newTeachers, 1);
+  assert.match(adv.warnings.join(' '), /sin nombre de docente/);
+  // Un nombre que no es nombre (solo cifras) sigue siendo un error.
+  assert.equal(previewTeacherImport(s, [{ name: 'x', rows: withNames(['12345']) }]).errors.length, 1);
+  return 'vacío, marcadores y equipos mixtos';
 });
 
 runTest('Equipos docentes: varias personas, filas erroneas aparte y sin sustituir', () => {
@@ -1059,6 +1087,66 @@ runTest('Calendario oficial: maquetación entrelazada del PDF real (paréntesis 
   assert.deepEqual(parsed.semesters.S2, { start: '2031-02-03', end: '2031-05-23' });
   assert.equal(parsed.periods.length, 3, 'los periodos repetidos en cada sección se cuentan una vez');
   return 'primer semestre 9-sep a 20-dic, segundo 3-feb a 23-may';
+});
+
+runTest('Cambios puntuales: cancelar o trasladar un día de una asignatura (modelo, validación y .ics)', () => {
+  const st: AppState = structuredClone(seed);
+  const subj = st.subjects.find((x) => x.semesterId === 'S1' && st.sessions.some((y) => y.subjectId === x.id) && subjectClassDays(st, x.id).length > 3 && !x.sharedOfferKey);
+  assert.ok(subj, 'Se esperaba una asignatura de S1 con clases');
+  const days = subjectClassDays(st, subj.id);
+  const ics = (state: AppState) => buildIcsCalendarContent(state, 'S1', { type: 'course', id: subj.courseId });
+  const base = ics(st);
+  const iso = (d: string) => d.replace(/-/g, '');
+  const target = days[2];
+  const exCount = (text: string) => (text.match(new RegExp(`EXDATE;TZID=Atlantic/Canary:${iso(target.date)}T`, 'g')) ?? []).length;
+  assert.equal(exCount(base), 0, 'Sin cambios no debe haber EXDATE en esa fecha');
+
+  // Cancelación: la fecha pasa a EXDATE y no aparece ningún evento nuevo.
+  const cancel = planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'cancelled', note: 'Visita de campo' });
+  assert.ok('change' in cancel, JSON.stringify(cancel));
+  const stCancel: AppState = { ...st, config: { ...st.config, subjectDateChanges: [cancel.change] } };
+  assert.equal(validateState(stCancel).valid, true, validateState(stCancel).error ?? 'El estado con un cambio debe validar');
+  const icsCancel = ics(stCancel);
+  assert.ok(icsCancel.includes(`${iso(target.date)}T`) && exCount(icsCancel) >= 1, 'La cancelación debe quedar como EXDATE');
+  assert.equal((icsCancel.match(/BEGIN:VEVENT/g) ?? []).length, (base.match(/BEGIN:VEVENT/g) ?? []).length, 'Cancelar no añade eventos');
+
+  // Traslado: EXDATE + un evento suelto en el día nuevo, con hora distinta.
+  const free = days.map((d) => d.date);
+  const toDate = (() => { const t = new Date(target.date + 'T00:00:00Z'); for (let i = 1; i < 40; i++) { const c = new Date(t.getTime() + i * 86400000); const k = c.toISOString().slice(0, 10); if (![0, 6].includes(c.getUTCDay()) && !free.includes(k) && !('error' in planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'moved', toDate: k }))) return k; } return ''; })();
+  assert.ok(toDate, 'Se esperaba un día libre dentro del semestre');
+  const move = planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'moved', toDate, toStart: '16:00', toEnd: '18:00' });
+  assert.ok('change' in move, JSON.stringify(move));
+  const stMove: AppState = { ...st, config: { ...st.config, subjectDateChanges: [move.change] } };
+  assert.equal(validateState(stMove).valid, true, validateState(stMove).error);
+  const icsMove = ics(stMove);
+  assert.equal((icsMove.match(/BEGIN:VEVENT/g) ?? []).length, (base.match(/BEGIN:VEVENT/g) ?? []).length + 1, 'Trasladar añade exactamente un evento');
+  assert.ok(icsMove.includes(`DTSTART;TZID=Atlantic/Canary:${iso(toDate)}T160000`) && icsMove.includes(`DTEND;TZID=Atlantic/Canary:${iso(toDate)}T180000`), 'El evento trasladado debe usar el día y la hora nuevos');
+  assert.ok(exCount(icsMove) >= 1);
+
+  // Rechazos: día sin clase, duplicado, festivo/fin de semana, horas inválidas, nota larga.
+  const noClass = planDateChange(st, { subjectId: subj.id, date: '2000-01-01', kind: 'cancelled' });
+  assert.ok('error' in noClass, 'Un día sin clase debe rechazarse');
+  assert.ok('error' in planDateChange(stCancel, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'cancelled' }), 'Un duplicado debe rechazarse');
+  assert.ok('error' in planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'moved', toDate: '2026-12-19' }), 'Un sábado debe rechazarse');
+  assert.ok('error' in planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'moved', toDate, toStart: '18:00', toEnd: '16:00' }), 'Horas invertidas');
+  assert.ok('error' in planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'moved', toDate, toStart: '16:00' }), 'Falta la hora de fin');
+  assert.ok('error' in planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'cancelled', note: 'x'.repeat(500) }), 'Nota demasiado larga');
+  assert.ok('error' in planDateChange(st, { subjectId: subj.id, date: target.date, slotId: target.session.slotId, kind: 'moved', toDate: '2031-01-12' }), 'Fuera del semestre');
+
+  // Validación del estado: datos corruptos o asignatura inexistente.
+  const bad = (c: unknown): AppState => ({ ...st, config: { ...st.config, subjectDateChanges: [c as never] } });
+  assert.ok(!validateState(bad({ ...cancel.change, subjectId: 'no-existe' })).valid, 'Asignatura inexistente');
+  assert.ok(!validateState(bad({ ...cancel.change, date: '2026-02-31' })).valid, 'Fecha imposible');
+  assert.ok(!validateState(bad({ ...cancel.change, kind: 'borrar' })).valid, 'Tipo desconocido');
+  assert.ok(!validateState(bad({ ...move.change, toDate: undefined })).valid, 'Traslado sin día nuevo');
+  assert.ok(!validateState(bad({ ...cancel.change, toDate })).valid, 'Cancelación con día nuevo');
+
+  // Un cambio huérfano (el día ya no es lectivo) se detecta.
+  const orphan: AppState = { ...st, config: { ...st.config, subjectDateChanges: [{ ...cancel.change, date: '2026-07-04' }] } };
+  assert.equal(staleChanges(orphan).length, 1);
+  const strip = (t: string) => t.replace(/DTSTAMP:.*\r\n/g, '');
+  assert.equal(strip(ics(orphan)), strip(base), 'Un cambio huérfano no altera el .ics');
+  return `Cancelar y trasladar OK; ${days.length} días de clase en «${subj.name}»`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

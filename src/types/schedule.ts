@@ -46,6 +46,19 @@ export interface NonTeachingPeriod {
   semesterId: SemesterId;
 }
 
+/** Cambio puntual de una asignatura en un día concreto del calendario (no altera el horario semanal). */
+export interface SubjectDateChange {
+  id: string;
+  subjectId: string;
+  date: string; // YYYY-MM-DD: día de clase habitual que se cancela o se traslada
+  slotId?: string; // Franja de la clase, si la asignatura tiene más de una ese día
+  kind: 'cancelled' | 'moved';
+  toDate?: string; // YYYY-MM-DD, solo si kind = 'moved'
+  toStartHour?: number; // Hora nueva (opcional); por defecto, la de la clase original
+  toEndHour?: number;
+  note?: string;
+}
+
 export interface FacultyConfig {
   universityName: string;
   universityShort: string;
@@ -56,6 +69,7 @@ export interface FacultyConfig {
   timeSlots: TimeSlot[];
   semesters: Record<SemesterId, SemesterConfig>;
   nonTeachingPeriods?: NonTeachingPeriod[];
+  subjectDateChanges?: SubjectDateChange[];
 }
 
 export interface Degree {

@@ -64,7 +64,7 @@ export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead,canUn
     <details className="text-sm"><summary className="cursor-pointer">Sin listado oficial: rellenar la plantilla</summary><ol className="list-decimal pl-5 space-y-1 my-2">
       <li>Descargue la plantilla: ya contiene todas las asignaturas.</li>
       <li>Escriba el nombre en la columna <strong>docente</strong>. Para un <strong>equipo docente</strong>, repita la fila o separe los nombres con «/». Escriba «coordinación» en <strong>rol</strong> solo si procede.</li>
-      <li>Si cada persona imparte una parte, indique «gran grupo» o «desdoble» en <strong>modalidad</strong>. Las filas que deje vacías no cambian nada.</li>
+      <li>Si cada persona imparte una parte, indique «gran grupo» o «desdoble» en <strong>modalidad</strong>. Las filas sin nombre (o con «Por asignar», «Pendiente»…) no cambian nada ni dan error.</li>
     </ol>
     <div className="flex flex-wrap items-end gap-2">
       <label className="block text-sm">Titulación
@@ -82,7 +82,11 @@ export function TeacherImportPanel({state,onCommit,incoming,onIncomingRead,canUn
       <p className="font-semibold">Filas con datos: {preview.rows} · Docentes nuevos: {preview.newTeachers} · Asignaturas: {preview.assignments.length} · Sesiones con docente: {preview.changedSessions} · Franjas de disponibilidad: {preview.newAvailability}</p>
       {skipped>0&&<div className="text-red-700 text-sm"><p className="font-semibold">{skipped} {skipped===1?'fila con error, que no se importa':'filas con error, que no se importan'}:</p>{preview.errors.slice(0,100).map((x,i)=><p key={i}>{x}</p>)}</div>}
       {preview.warnings.length>0&&<details className="text-sm" open={preview.warnings.length<6}><summary className="cursor-pointer">{preview.warnings.length} {preview.warnings.length===1?'aviso (no impide importar)':'avisos (no impiden importar)'}</summary>{preview.warnings.slice(0,100).map((x,i)=><p key={i}>{x}</p>)}</details>}
-      {preview.candidate===preview.base&&!skipped&&<p className="text-sm font-semibold">No hay nada nuevo que importar: este profesorado ya está registrado.</p>}
+      {preview.withoutTeacher.length>0&&<details className="text-sm" open={preview.withoutTeacher.length<6}><summary className="cursor-pointer">{preview.withoutTeacher.length} {preview.withoutTeacher.length===1?'asignatura sin docente en el fichero':'asignaturas sin docente en el fichero'} (no es un error: se dejan como están)</summary>
+        <ul className="list-disc pl-5">{preview.withoutTeacher.slice(0,100).map(x=><li key={x}>{x}</li>)}</ul>
+        {preview.withoutTeacher.length>100&&<p className="text-xs">Se muestran 100 de {preview.withoutTeacher.length}.</p>}
+      </details>}
+      {preview.candidate===preview.base&&!skipped&&preview.rows>0&&<p className="text-sm font-semibold">No hay nada nuevo que importar: este profesorado ya está registrado.</p>}
       <button type="button" className="bg-sky-800 text-white rounded-lg px-3 py-2 disabled:opacity-40" disabled={!teacherImportCanApply(preview,state)} onClick={()=>{if(confirm(skipped?`¿Importar lo correcto y omitir ${skipped} filas con error?`:'¿Importar el profesorado?')){if(onCommit(preview)!==false){setDone(`Importado: ${preview.newTeachers} docentes nuevos y ${preview.assignments.length} asignaturas con profesorado.`);setPreview(null);}}}}>Importar</button>
       {preview.newTeacherNames.length>0&&<details className="text-sm" open={preview.newTeacherNames.length<12}><summary className="cursor-pointer">Docentes nuevos: {preview.newTeacherNames.length} (compruebe que no haya duplicados)</summary><p>{preview.newTeacherNames.join(', ')}.</p></details>}
       {preview.assignments.length>0&&<details className="text-sm" open={preview.assignments.length<12}><summary className="cursor-pointer">Profesorado por asignatura y grupo ({preview.assignments.length})</summary>

@@ -22,6 +22,7 @@ import {
   SUBJECT_COLORS,
   Subject,
   SubjectColorKey,
+  SubjectDateChange,
 } from '../types/schedule';
 import {
   computeScheduleMetrics,
@@ -31,6 +32,8 @@ import {
   getRoomSemesterHoursMap,
 } from '../engine/conflictDetector';
 import { buildCalendar, parseSpanishDateRange } from '../engine/teachingDates';
+import { semesterContext, sessionOccurrence } from '../engine/occurrences';
+import { changeAppliesTo } from '../engine/subjectDateChanges';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB safety limit
 
@@ -702,29 +705,6 @@ export function detectMatrixSemester(
   return fallback;
 }
 
-function parsePracticumExcludedWeeks(notes: Array<string | undefined>): number[] {
-  const excluded = new Set<number>();
-  for (const raw of notes) {
-    if (!raw) continue;
-    const norm = normalizeStr(raw);
-    if (!norm.includes('practicum')) continue;
-    const match = norm.match(/semanas?\s*(\d{1,2})\s*(?:-|a|al)\s*(\d{1,2})/);
-    if (match) {
-      const start = Math.max(1, Number(match[1]));
-      const end = Math.min(15, Number(match[2]));
-      for (let w = start; w <= end; w++) excluded.add(w);
-    }
-  }
-  return Array.from(excluded).sort((a, b) => a - b);
-}
-
-function firstWeekdayOnOrAfter(startDate: Date, targetJsDay: number): Date {
-  // targetJsDay: 1=Mon..5=Fri
-  const curDay = startDate.getUTCDay();
-  const delta = (targetJsDay - curDay + 7) % 7;
-  return new Date(startDate.getTime() + delta * 86400000);
-}
-
 // Export valid RFC-5545 iCalendar (.ics) for Google Calendar / Outlook / Apple Calendar
 // Deduplicates sharedOfferKey for professors, reads real ULPGC date bounds (weeksSubLabel / semester dateRange),
 // and emits EXDATE for Prácticum weeks AND configured non-teaching holidays (Semana Santa, festivos).
@@ -750,13 +730,8 @@ export function buildIcsCalendarContent(
 
   const yearMatch=/^(\d{4})-(\d{4})$/.exec(state.config.academicYear);
   if(!yearMatch||Number(yearMatch[2])!==Number(yearMatch[1])+1)throw new Error('Curso académico inválido para calendario');
-  const baseYear=Number(yearMatch[1]);
-  const parsedSemRange=parseSpanishDateRange(state.config.semesters[semesterId].dateRange,baseYear,semesterId);
-  if(!parsedSemRange||parsedSemRange.start>parsedSemRange.end)throw new Error('Fechas del semestre no evaluables');
-  const {start:semStartDate,end:semEndDate}=parsedSemRange;
   // Misma regla de semanas y festivos que la pantalla «Calendario».
-  const calendar=buildCalendar(semStartDate,semEndDate,(state.config.nonTeachingPeriods??[]).filter(nt=>nt.semesterId===semesterId));
-  const {holidays,weekMonday:getTeachingWeekMonday}=calendar;
+  const context=semesterContext(state,semesterId);
   const pad=(n:number)=>String(n).padStart(2,'0');
   const fmtDate=(d:Date,hour:number)=>{
     const minutes=Math.round(hour*60);if(!Number.isFinite(hour)||minutes<0||minutes>1440||Math.abs(hour*60-minutes)>1e-8)throw new Error('Hora inválida');
@@ -775,6 +750,7 @@ export function buildIcsCalendarContent(
   });
 
   if(filter.type==='course'?!courseMap.has(filter.id):!profMap.has(filter.id))throw new Error('Destino del calendario inexistente');
+  const changes=(state.config.subjectDateChanges??[]).filter(c=>state.subjects.find(x=>x.id===c.subjectId)?.semesterId===semesterId);
   const filteredSessions=[...rawFiltered].sort((a,b)=>a.id<b.id?-1:a.id>b.id?1:0);
   const seenPhysical=new Map<string,Set<string>>();
   const escapeIcs=escapeIcsText;
@@ -796,31 +772,8 @@ export function buildIcsCalendarContent(
     const slot = slotMap.get(ses.slotId);
     if (!sub || !slot || !rm || !crs || (ses.professorId&&!pr)) throw new Error(`Referencia de calendario inválida: ${ses.id}`);
 
-    const semCfg = crs?.semesters[semesterId];
-    const matchedPeriod = ses.periodId
-      ? semCfg?.weekPeriods?.find((p) => p.id === ses.periodId)
-      : undefined;
-    const teachingRange = sessionTeachingRange(state,ses);
-    if(!teachingRange)throw new Error('Semanas lectivas no evaluables: '+ses.id);
-    const [startWeek,endWeek]=teachingRange;
-
-    if(ses.periodId&&!matchedPeriod)throw new Error('Periodo de calendario inexistente: '+ses.id);
-    if(!Number.isInteger(startWeek)||!Number.isInteger(endWeek)||startWeek<1||endWeek>15||startWeek>endWeek)throw new Error('Semanas de calendario inválidas');
-    // Period-specific dates take precedence; a broad group label must not replace a narrower period.
-    const periodRange=parseSpanishDateRange(matchedPeriod?.weeksSubLabel,baseYear,semesterId);
-    const groupRange=parseSpanishDateRange(semCfg?.weeksSubLabel,baseYear,semesterId);
-    const computedStart=periodRange?.start??(startWeek<=1?semStartDate:getTeachingWeekMonday(startWeek));
-    const computedEnd=periodRange?.end??(endWeek>=15?semEndDate:new Date(getTeachingWeekMonday(endWeek).getTime()+6*86400000));
-    const chosenStart=periodRange?.start??(matchedPeriod?computedStart:groupRange?.start??computedStart);
-    const chosenEnd=periodRange?.end??(matchedPeriod?computedEnd:groupRange?.end??computedEnd);
-    if(chosenStart>chosenEnd)throw new Error('Rango lectivo invertido: '+ses.id);
-    const rangeStart=new Date(Math.max(chosenStart.getTime(),semStartDate.getTime()));
-    const rangeEnd=new Date(Math.min(chosenEnd.getTime(),semEndDate.getTime()));
-    const targetJsDay=jsDayByDayId[ses.day];
-    if(!targetJsDay||slot.startHour>=slot.endHour)throw new Error('Franja o día de calendario inválido');
-    const evDate=firstWeekdayOnOrAfter(rangeStart,targetJsDay);
-    if(evDate>rangeEnd)throw new Error('Sesión sin fecha en intervalo lectivo: '+ses.id);
-    const count=Math.floor((rangeEnd.getTime()-evDate.getTime())/(7*86400000))+1;
+    const occurrence=sessionOccurrence(state,context,ses);
+    const {semCfg,startWeek,endWeek,first:evDate,count}=occurrence;
     const physicalKey=JSON.stringify([ses.sharedOfferKey,ses.roomId,slot.startHour,slot.endHour,ses.kind]);
     const sharedGroupsLabel=filter.type==='professor'&&ses.sharedOfferKey?[...new Set(rawFiltered.filter(r=>r.sharedOfferKey===ses.sharedOfferKey&&r.day===ses.day&&r.roomId===ses.roomId&&r.kind===ses.kind&&slotMap.get(r.slotId)?.startHour===slot.startHour&&slotMap.get(r.slotId)?.endHour===slot.endHour).map(r=>courseMap.get(r.courseId)?.fullTitle).filter(Boolean))].join(', '):crs.fullTitle;
     const summary =
@@ -840,24 +793,30 @@ export function buildIcsCalendarContent(
       .filter(Boolean)
       .join(' | ');
 
-    // Build RFC-5545 EXDATE set: Prácticum weeks + configured ULPGC holidays falling on this weekday
+    // EXDATE: festivos y Prácticum (ya calculados en la ocurrencia) y las coincidencias de una misma clase compartida.
     const exDateSet = new Set<string>();
-    const practWeeks = parsePracticumExcludedWeeks([semCfg?.headerNote, semCfg?.postTableNote]);
-    for (const w of practWeeks) {
-      if (w >= startWeek && w <= endWeek) {
-        const mon = getTeachingWeekMonday(w);
-        const d = new Date(mon.getTime() + (targetJsDay - 1) * 86400000);
-        if (d >= evDate && d <= rangeEnd) {
-          exDateSet.add(fmtDate(d, slot.startHour));
-        }
-      }
-    }
-    // Deduplicate only coincident actual occurrences in the same physical class.
+    const moved:{change:SubjectDateChange;start:string;end:string}[]=[];
     let active=0;
     for(let i=0;i<count;i++){
-      const d=new Date(evDate.getTime()+i*7*86400000),stamp=fmtDate(d,slot.startHour);
-      if(holidays.has(d.getTime()))exDateSet.add(stamp);
+      const t=evDate.getTime()+i*7*86400000,d=new Date(t),stamp=fmtDate(d,slot.startHour);
+      if(occurrence.blocked.has(t))exDateSet.add(stamp);
       if(exDateSet.has(stamp))continue;
+      // Cambio puntual de la asignatura: esa clase se cancela o se traslada a otro día.
+      const change=changes.find(c=>c.date===d.toISOString().slice(0,10)&&changeAppliesTo(state,c,ses));
+      if(change){
+        exDateSet.add(stamp);
+        if(change.kind==='moved'&&change.toDate){
+          const to=new Date(change.toDate+'T00:00:00Z');
+          const h0=change.toStartHour??slot.startHour,h1=change.toEndHour??slot.endHour;
+          const target=fmtDate(to,h0);
+          const key=JSON.stringify([physicalKey,'moved',target]);
+          const owners=seenPhysical.get(key)??new Set<string>();
+          if(filter.type==='professor'&&ses.sharedOfferKey&&owners.size&&!owners.has(ses.courseId)){owners.add(ses.courseId);seenPhysical.set(key,owners);continue;}
+          owners.add(ses.courseId);seenPhysical.set(key,owners);
+          moved.push({change,start:target,end:fmtDate(to,h1)});
+        }
+        continue;
+      }
       if(filter.type==='professor'&&ses.sharedOfferKey){
         const key=JSON.stringify([physicalKey,stamp]);const owners=seenPhysical.get(key)??new Set<string>();
         if(owners.size&&!owners.has(ses.courseId)){exDateSet.add(stamp);owners.add(ses.courseId);seenPhysical.set(key,owners);continue;}
@@ -865,7 +824,14 @@ export function buildIcsCalendarContent(
       }
       active++;
     }
-    if(active===0)return;
+    const emitMoved=()=>moved.forEach(m=>{
+      const movedUid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,semesterId,ses.id,m.change.id]))).map(b=>b.toString(16).padStart(2,'0')).join('');
+      lines.push('BEGIN:VEVENT',`UID:${movedUid}@educ.ulpgc.es`,`DTSTAMP:${dtStamp}`,
+        `DTSTART;TZID=Atlantic/Canary:${m.start}`,`DTEND;TZID=Atlantic/Canary:${m.end}`,'STATUS:TENTATIVE',
+        `SUMMARY:${escapeIcs(`${summary} (trasladada)`)}`,`LOCATION:${escapeIcs(location)}`,
+        `DESCRIPTION:${escapeIcs([desc,m.change.note?`Cambio puntual: ${m.change.note}`:'Cambio puntual de fecha'].join(' | '))}`,'END:VEVENT');
+    });
+    if(active===0){emitMoved();return;}
     const exDates=Array.from(exDateSet).sort();
     const uid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,semesterId,ses.id]))).map(b=>b.toString(16).padStart(2,'0')).join('');
     lines.push('BEGIN:VEVENT',`UID:${uid}@educ.ulpgc.es`,`DTSTAMP:${dtStamp}`,
@@ -881,6 +847,7 @@ export function buildIcsCalendarContent(
       `DESCRIPTION:${escapeIcs(desc)}`,
       'END:VEVENT'
     );
+    emitMoved();
   });
 
   lines.push('END:VCALENDAR');

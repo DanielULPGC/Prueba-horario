@@ -1,4 +1,5 @@
 import type {AppState} from '../types/schedule';
+import {isMissingName} from './missingName';
 
 /** Listado oficial «Profesorado por grupo-asignatura» de la ULPGC. */
 const norm=(v:unknown)=>String(v??'').normalize('NFD').replace(/[̀-ͯ]/g,'').toLowerCase().replace(/[^a-z0-9]+/g,' ').trim();
@@ -43,7 +44,7 @@ export function ulpgcTeachingRows(state:AppState,rows:unknown[][],warnings:strin
     if(number&&letter)letters.set(letter,String(number));
     const person=personName([r[col('nombre')],r[col('apellido1')],r[col('apellido2')]]);
     const subject=subjects.get(current);
-    if(!person||!subject)continue;
+    if(isMissingName(person)||!subject)continue;
     const credits=Number(String(r[col('creditos')]??'').replace(',','.'))||0;
     subject.people.set(person,(subject.people.get(person)??0)+credits);
     if(credits<=0)continue;

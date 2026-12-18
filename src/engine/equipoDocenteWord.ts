@@ -1,6 +1,7 @@
 import type {AppState,SemesterId} from '../types/schedule';
 import type {TeacherTable} from './teacherImport';
 import {degreeKey,personName} from './ulpgcTeaching';
+import {isMissingName} from './missingName';
 
 /**
  * Documento Word «Equipo docente» de la FCEDU: una tabla de datos del grupo (titulación, grupo,
@@ -70,9 +71,9 @@ export function expandEquipoDocente(state:AppState,tables:TeacherTable[],warning
         if(coursesOf()>1&&letter)offers=offers.filter(o=>state.courses.find(c=>c.id===o.courseId)?.groupCode===letter);
         if(!offers.length){missing.push(label);continue;}
         if(coursesOf()>1){ambiguous.push(label);continue;}
-        const people=String(r[cTeachers]??'').split(' / ').map(v=>v.trim()).filter(v=>v&&!v.includes('@'))
+        const people=String(r[cTeachers]??'').split(' / ').map(v=>v.trim()).filter(v=>!isMissingName(v)&&!v.includes('@'))
           .map(v=>{const [surnames,...given]=v.split(',');return personName(given.length?[given.join(','),surnames]:[surnames]);})
-          .filter(Boolean);
+          .filter(v=>!isMissingName(v));
         if(!people.length){noTeacher.push(label);continue;}
         for(const offer of offers)for(const person of new Set(people))rows.push([offer.id,person]);
       }

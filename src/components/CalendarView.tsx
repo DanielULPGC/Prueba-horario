@@ -7,6 +7,7 @@ import {
 } from '../engine/teachingDates';
 import { buildIcsCalendarContent } from '../utils/excelCsv';
 import { OfficialCalendarImport } from './OfficialCalendarImport';
+import { SubjectDateChanges } from './SubjectDateChanges';
 
 const DAY = 86400000;
 const input = 'px-3 py-2 text-sm bg-white border border-slate-300 rounded-lg';
@@ -185,6 +186,8 @@ export function CalendarView({ state, semester, onSemester, onUpdateConfig, onUp
           <button type="button" onClick={addHoliday} className="min-h-10 px-4 text-sm font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Añadir festivo</button>
         </div>
       </section>
+
+      <SubjectDateChanges state={state} semester={semester} onApply={onUpdateConfig} notify={notify} />
 
       <section className={card} aria-labelledby="sync-title">
         <h3 id="sync-title" className="font-bold text-slate-900">Fechas de los periodos</h3>
