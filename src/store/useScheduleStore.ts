@@ -1,4 +1,4 @@
-import { teamOf, withoutAllProfessors } from '../engine/teachingTeam';
+import { reconcileSessions, teamOf, withoutAllProfessors } from '../engine/teachingTeam';
 import {applyGenericImportIfCurrent} from '../engine/importAdmission';
 import type {ParsedImportPreview} from '../utils/excelCsv';
 import {createScenario, decodeScenarios, scenarioCandidate, guardedWrite} from '../engine/scenarios';
@@ -548,47 +548,37 @@ export function useScheduleStore() {
 
   // Subjects (with sharedOfferKey professor propagation)
   const upsertSubject = useCallback(
-    (subject: Subject) => {
+    (subject: Subject, replaced: Record<string, string> = {}) => {
       commit((prev) => {
         const existing = prev.subjects.find((s) => s.id === subject.id);
         const sharedKey = subject.sharedOfferKey ?? existing?.sharedOfferKey;
         const profChanged = existing && existing.professorId !== subject.professorId;
 
         const teamChanged = existing && JSON.stringify(existing.teamIds ?? []) !== JSON.stringify(subject.teamIds ?? []);
+        const kindChanged = existing && JSON.stringify(existing.professorByKind ?? {}) !== JSON.stringify(subject.professorByKind ?? {});
 
+        // Pares (antes, después) de cada asignatura cuyo reparto cambia, la propia y las hermanas de una oferta compartida.
+        const pairs: Array<[Subject | undefined, Subject]> = [[existing, subject]];
         const nextSubjects = existing
           ? prev.subjects.map((s) => {
               if (s.id === subject.id) return subject;
               if (
-                (profChanged || teamChanged) &&
+                (profChanged || teamChanged || kindChanged) &&
                 sharedKey &&
                 s.sharedOfferKey === sharedKey &&
                 s.semesterId === subject.semesterId
               ) {
-                return { ...s, professorId: subject.professorId, teamIds: subject.teamIds };
+                const sibling = { ...s, professorId: subject.professorId, teamIds: subject.teamIds, professorByKind: subject.professorByKind };
+                pairs.push([s, sibling]);
+                return sibling;
               }
               return s;
             })
           : [...prev.subjects, subject];
 
+        // Solo se reasigna lo que el cambio exige: guardar otros datos no borra el reparto del equipo.
         const nextSessions = existing
-          ? prev.sessions.map((ses) => {
-              // Solo se reasigna si cambia el responsable: guardar otros datos no borra el reparto del equipo.
-              if (ses.subjectId === subject.id) {
-                return profChanged && !subject.professorByKind?.[ses.kind]
-                  ? { ...ses, professorId: subject.professorId }
-                  : ses;
-              }
-              if (
-                profChanged &&
-                sharedKey &&
-                ses.sharedOfferKey === sharedKey &&
-                ses.semesterId === subject.semesterId
-              ) {
-                return { ...ses, professorId: subject.professorId };
-              }
-              return ses;
-            })
+          ? pairs.reduce((acc, [before, after]) => reconcileSessions(before, after, acc, replaced), prev.sessions)
           : prev.sessions;
 
         return {

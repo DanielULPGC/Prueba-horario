@@ -25,9 +25,10 @@ import { excludeRooms } from '../src/engine/generationLimits';
 import { prepareGenericImport } from '../src/engine/importAdmission';
 import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
 import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncDates, weekShort } from '../src/engine/teachingDates';
-import { AppState, Professor, ScheduledSession } from '../src/types/schedule';
+import { AppState, Professor, ScheduledSession, Subject } from '../src/types/schedule';
 import { zipSync, strToU8 } from 'fflate';
 import { peopleOfCell } from '../src/engine/equipoDocenteWord';
+import { chainReplacement, kindsOf, reconcileSessions, replaceInSubject } from '../src/engine/teachingTeam';
 import { docxSheets } from '../src/utils/docxReader';
 import { parseOfficialCalendar, planCalendarImport } from '../src/engine/officialCalendar';
 import { linesFromItems } from '../src/utils/pdfText';
@@ -1267,6 +1268,40 @@ runTest('Word de equipo docente: variantes de encabezado, código aparte, correo
   // La plantilla de equipos (con oferta_id) no se confunde con un Word.
   assert.equal(preview(['oferta_id', 'asignatura', 'semestre', 'docente'], (x) => [[x.id], [x.name], ['S1'], ['Ana Prueba']]).errors.length, 0);
   return 'encabezados, código aparte, correos y separadores OK';
+});
+
+runTest('Asignatura compartida: corregir quién la imparte (sustituir, modalidad, salir del equipo)', () => {
+  const sub = { id: 'su', professorId: 'A', teamIds: ['A', 'B'] } as unknown as Subject;
+  const mk = (id: string, kind: string, professorId: string) => ({ id, subjectId: 'su', kind, professorId }) as unknown as ScheduledSession;
+  const other = { id: 'z', subjectId: 'otra', kind: 'normal', professorId: 'A' } as unknown as ScheduledSession;
+  const ses = [mk('1', 'normal', 'A'), mk('2', 'gran_grupo', 'B'), mk('3', 'desdoblado', 'B'), other];
+  const ids = (xs: ScheduledSession[]) => xs.map((x) => x.professorId).join('');
+  assert.deepEqual(kindsOf(sub, ses), ['normal', 'gran_grupo', 'desdoblado']);
+  // Sustituir B por C: sus clases pasan a C; las demás asignaturas no se tocan.
+  const afterReplace = replaceInSubject(sub, 'B', 'C');
+  assert.deepEqual(teamOf(afterReplace), ['A', 'C']);
+  assert.equal(ids(reconcileSessions(sub, afterReplace, ses, { B: 'C' })), 'ACCA');
+  // Sustituir al responsable: cambia en responsable, equipo y modalidad.
+  const swapped = replaceInSubject({ ...sub, professorByKind: { gran_grupo: 'A' } } as Subject, 'A', 'D');
+  assert.deepEqual([swapped.professorId, swapped.teamIds, swapped.professorByKind], ['D', ['D', 'B'], { gran_grupo: 'D' }]);
+  // Modalidad con docente fijado: sus clases pasan a esa persona; al quitarlo vuelven al equipo (sin persona concreta).
+  const fixed = { ...sub, professorByKind: { desdoblado: 'A' } } as Subject;
+  assert.equal(ids(reconcileSessions(sub, fixed, ses)), 'ABAA');
+  assert.equal(ids(reconcileSessions(fixed, sub, reconcileSessions(sub, fixed, ses))), 'AB' + '' + 'A');
+  // Salir del equipo: sus clases quedan sin persona concreta (equipo de dos o más) o con la persona que queda.
+  const sinB = { ...sub, teamIds: ['A', 'B'].filter((x) => x !== 'B') } as Subject;
+  assert.equal(ids(reconcileSessions(sub, sinB, ses)), 'A' + 'A' + 'A' + 'A');
+  const trio = { ...sub, teamIds: ['A', 'B', 'C'] } as Subject;
+  const sinBtrio = { ...trio, teamIds: ['A', 'C'] } as Subject;
+  assert.equal(ids(reconcileSessions(trio, sinBtrio, ses)), 'A' + '' + '' + 'A');
+  // Guardar sin cambiar el reparto no toca nada, ni siquiera a una persona ajena que solo da una clase.
+  const ajena = [mk('1', 'normal', 'X'), mk('2', 'gran_grupo', 'B')];
+  assert.equal(ids(reconcileSessions(sub, { ...sub }, ajena)), 'XB');
+  // Cambio de responsable sin reparto por modalidad: se mantiene el comportamiento anterior.
+  assert.equal(ids(reconcileSessions(sub, { ...sub, professorId: 'B' }, ses)), 'BBBA');
+  // Sustituciones encadenadas.
+  assert.deepEqual(chainReplacement(chainReplacement({}, 'A', 'B'), 'B', 'C'), { A: 'C' });
+  return 'sustituir, modalidad y salida del equipo OK';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

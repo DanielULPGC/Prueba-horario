@@ -811,8 +811,8 @@ export default function App() {
                   store.upsertProfessor(p);
                 }}
                 onDeleteProfessor={(id)=>{const prof=state.professors.find(x=>x.id===id);if(!prof)return;const subjects=state.subjects.filter(x=>teamOf(x).includes(id)).length;const sessions=state.sessions.filter(x=>x.professorId===id).length;if(!window.confirm(`¿Eliminar a ${prof.name}? Se quitará de ${subjects} asignatura(s) y de ${sessions} sesión(es). Podrá deshacerlo con «Deshacer».`))return;store.deleteProfessor(id);showToast(`${prof.name} eliminado/a.`,true);}}
-                onUpsertSubject={(s) => {
-                  store.upsertSubject(s);
+                onUpsertSubject={(s, replaced) => {
+                  store.upsertSubject(s, replaced);
                   showToast('Asignatura guardada.');
                 }}
                 onDeleteSubject={store.deleteSubject}

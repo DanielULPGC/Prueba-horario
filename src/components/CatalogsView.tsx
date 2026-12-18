@@ -1,5 +1,5 @@
-import { subjectsOfProfessor, teamOf } from '../engine/teachingTeam';
-import React, { useMemo, useState } from 'react';
+import { chainReplacement, kindsOf, KIND_LABEL, replaceInSubject, subjectsOfProfessor, teamOf } from '../engine/teachingTeam';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Edit2,
   Plus,
@@ -47,7 +47,7 @@ interface CatalogsViewProps {
   onDeleteRoom: (id: string) => void;
   onUpsertProfessor: (prof: Professor) => void;
   onDeleteProfessor: (id: string) => void;
-  onUpsertSubject: (subject: Subject) => void;
+  onUpsertSubject: (subject: Subject, replaced?: Record<string, string>) => void;
   onDeleteSubject: (id: string) => void;
 }
 
@@ -84,6 +84,9 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
   const [subjectDegreeFilter, setSubjectDegreeFilter] = useState<string>('all');
   const [subjectSemFilter, setSubjectSemFilter] = useState<SemesterId | 'all'>(semesterId);
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
+  const [replacedInSubject, setReplacedInSubject] = useState<Record<string, string>>({});
+  const editingSubjectId = editingSubject?.id;
+  useEffect(() => { setReplacedInSubject({}); }, [editingSubjectId]);
 
   // ---------------- DEGREES & COURSES ----------------
   const [editingDegree, setEditingDegree] = useState<Degree | null>(null);
@@ -1642,6 +1645,70 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                         .map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
                     </select>
                   </fieldset>
+                  {(() => {
+                    const team = teamOf(editingSubject);
+                    const kinds = kindsOf(editingSubject, state.sessions);
+                    const name = (id: string) => state.professors.find((p) => p.id === id)?.name ?? id;
+                    const outsiders = [...state.professors].filter((p) => !team.includes(p.id)).sort((a, b) => a.name.localeCompare(b.name, 'es'));
+                    if (team.length === 0 && kinds.length === 0) return null;
+                    return (
+                      <fieldset className="sm:col-span-2 border border-slate-200 rounded-lg p-3 space-y-3">
+                        <legend className="text-xs font-medium text-slate-700 px-1">Corregir quién la imparte</legend>
+                        {team.length > 0 && (
+                          <div>
+                            <p className="text-xs text-slate-600 mb-1.5">Sustituir a una persona por otra en esta asignatura y en sus clases del horario:</p>
+                            <ul className="space-y-1.5">
+                              {team.map((id) => (
+                                <li key={id} className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="min-w-[8rem] font-medium text-slate-800">{name(id)}</span>
+                                  <select
+                                    aria-label={`Sustituir a ${name(id)} por`}
+                                    value=""
+                                    onChange={(e) => {
+                                      const to = e.target.value;
+                                      if (!to) return;
+                                      setEditingSubject(replaceInSubject(editingSubject, id, to));
+                                      setReplacedInSubject((prev) => chainReplacement(prev, id, to));
+                                    }}
+                                    className="flex-1 min-w-[10rem] px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                                  >
+                                    <option value="">{outsiders.length ? 'Sustituir por…' : 'No hay más docentes registrados'}</option>
+                                    {outsiders.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
+                                  </select>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        {kinds.length > 0 && team.length > 0 && (
+                          <div>
+                            <p className="text-xs text-slate-600 mb-1.5">Quién imparte cada modalidad. «Según la sesión» deja que cada clase indique a su docente.</p>
+                            <ul className="space-y-1.5">
+                              {kinds.map((kind) => (
+                                <li key={kind} className="flex flex-wrap items-center gap-2 text-xs">
+                                  <span className="min-w-[8rem] font-medium text-slate-800">{KIND_LABEL[kind]}</span>
+                                  <select
+                                    aria-label={`Docente de ${KIND_LABEL[kind]}`}
+                                    value={editingSubject.professorByKind?.[kind] ?? ''}
+                                    onChange={(e) => {
+                                      const rest = { ...(editingSubject.professorByKind ?? {}) };
+                                      if (e.target.value) rest[kind] = e.target.value; else delete rest[kind];
+                                      setEditingSubject({ ...editingSubject, professorByKind: Object.keys(rest).length ? rest : undefined });
+                                    }}
+                                    className="flex-1 min-w-[10rem] px-2 py-1.5 text-xs bg-white border border-slate-300 rounded-lg"
+                                  >
+                                    <option value="">Según la sesión</option>
+                                    {team.map((id) => <option key={id} value={id}>{name(id)}</option>)}
+                                  </select>
+                                </li>
+                              ))}
+                            </ul>
+                          </div>
+                        )}
+                        <p className="text-xs text-slate-500">Los cambios se aplican al pulsar «Guardar asignatura» y pueden deshacerse con «Deshacer».</p>
+                      </fieldset>
+                    );
+                  })()}
                   <div>
                     <label className="block text-xs font-medium text-slate-700 mb-1">
                       Tipo de aula requerida
@@ -1834,12 +1901,13 @@ export const CatalogsView: React.FC<CatalogsViewProps> = ({
                   onClick={() => {
                     if (!editingSubject.name.trim()) return;
                     const members = [...new Set([editingSubject.professorId, ...(editingSubject.teamIds ?? [])].filter(Boolean))];
+                    const replaced = replacedInSubject;
                     onUpsertSubject({
                       ...editingSubject,
                       name: editingSubject.name.trim(),
                       // Solo hay equipo con dos o más personas, o si ninguna figura como responsable.
                       teamIds: members.length > 1 || (members.length === 1 && !editingSubject.professorId) ? members : undefined,
-                    });
+                    }, replaced);
                     setEditingSubject(null);
                   }}
                   className="px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E]"

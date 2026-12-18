@@ -623,7 +623,7 @@ export const SessionEditorDrawer: React.FC<SessionEditorDrawerProps> = ({
                 </select>
                 {hasTeam && selectedSubject && (
                   <p className="mt-2 text-xs text-slate-700">
-                    Equipo docente: {(selectedSubject.teamIds ?? []).map((id) => state.professors.find((p) => p.id === id)?.name ?? id).join(' / ')}. El docente que elija se aplica solo a esta sesión.
+                    Equipo docente: {(selectedSubject.teamIds ?? []).map((id) => state.professors.find((p) => p.id === id)?.name ?? id).join(' / ')}. El docente que elija se aplica solo a esta sesión; para corregir el equipo o quién imparte cada modalidad, use «Asignaturas» y edite la asignatura.
                   </p>
                 )}
                 {!hasTeam && selectedSubject && professorId !== selectedSubject.professorId && (
