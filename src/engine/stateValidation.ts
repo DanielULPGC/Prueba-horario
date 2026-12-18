@@ -38,6 +38,7 @@ export function validateState(raw: unknown): {valid:boolean; data?:AppState; err
     if(cfg.exams!==undefined){
       const isoDay=(x:any,p:string)=>{if(typeof x!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(x)||new Date(x+'T00:00:00Z').toISOString().slice(0,10)!==x)fail(p+': fecha inválida');};
       const examIds=new Set<string>();
+      if(cfg.exams.length>20000)fail('Demasiados exámenes (máximo 20 000)');
       for(const e of table(cfg.exams,'exámenes')){
         str(e.id,'examen.id');if(!/^[A-Za-z0-9_.-]{1,80}$/.test(e.id)||examIds.has(e.id))fail('Identificador de examen inválido o repetido');examIds.add(e.id);
         ref(e.degreeId,degreeIds,'examen.titulación');en(e.call,['special','ord1','ord2','extra'],'examen.convocatoria');isoDay(e.date,'examen.fecha');

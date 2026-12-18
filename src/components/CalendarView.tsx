@@ -7,7 +7,6 @@ import {
 } from '../engine/teachingDates';
 import { buildIcsCalendarContent } from '../utils/excelCsv';
 import { OfficialCalendarImport } from './OfficialCalendarImport';
-import { ExamCalendarImport } from './ExamCalendarImport';
 import { SubjectDateChanges } from './SubjectDateChanges';
 
 const DAY = 86400000;
@@ -187,8 +186,6 @@ export function CalendarView({ state, semester, onSemester, onUpdateConfig, onUp
           <button type="button" onClick={addHoliday} className="min-h-10 px-4 text-sm font-semibold border border-slate-300 rounded-lg hover:bg-slate-50">Añadir festivo</button>
         </div>
       </section>
-
-      <ExamCalendarImport state={state} onApply={onUpdateConfig} notify={notify} />
 
       <SubjectDateChanges state={state} semester={semester} onApply={onUpdateConfig} notify={notify} />
 

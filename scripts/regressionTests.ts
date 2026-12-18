@@ -23,7 +23,7 @@ import { academicDashboard } from '../src/engine/academicDashboard';
 import { sessionInTeachingWeek } from '../src/engine/academicCalendar';
 import { excludeRooms } from '../src/engine/generationLimits';
 import { prepareGenericImport } from '../src/engine/importAdmission';
-import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, detectMatrixSemester } from '../src/utils/excelCsv';
+import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, buildExamsIcsContent, detectMatrixSemester } from '../src/utils/excelCsv';
 import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncDates, weekShort } from '../src/engine/teachingDates';
 import { AppState, Professor, ScheduledSession, Subject } from '../src/types/schedule';
 import { zipSync, strToU8 } from 'fflate';
@@ -1402,6 +1402,18 @@ runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría,
   assert.ok(englishIcs.includes('SUMMARY:EXAMEN ORAL: Inglés en contextos') && englishIcs.includes('DTSTART;VALUE=DATE:20270115'), 'Un examen oral sin hora sale como evento de día completo');
   const other = st.courses.find((c) => c.id !== subj.courseId && c.degreeId === subj.degreeId)!;
   assert.ok(!buildIcsCalendarContent(withExams, subj.semesterId, { type: 'course', id: other.id }).includes('EXAMEN: Psicología del desarrollo'), 'No debe salir en otro curso');
+  // Calendario solo de exámenes: por titulación, curso y docente; con una asignatura borrada no falla.
+  const onlyDegree = buildExamsIcsContent(withExams, { type: 'degree', id: degreeId! });
+  assert.equal((onlyDegree.match(/BEGIN:VEVENT/g) ?? []).length, 3);
+  assert.ok(!onlyDegree.includes('RRULE:FREQ=WEEKLY'), 'Solo exámenes, sin clases');
+  assert.equal((buildExamsIcsContent(withExams, { type: 'degree', id: 'deg-edpri' }).match(/BEGIN:VEVENT/g) ?? []).length, 0);
+  assert.equal((buildExamsIcsContent(withExams, { type: 'course', id: subj.courseId }).match(/BEGIN:VEVENT/g) ?? []).length, 1);
+  const teacher = withExams.subjects.find((x) => x.id === subj.id)!.professorId;
+  if (teacher) assert.ok((buildExamsIcsContent(withExams, { type: 'professor', id: teacher }).match(/BEGIN:VEVENT/g) ?? []).length >= 1);
+  const orphaned: AppState = { ...withExams, subjects: withExams.subjects.filter((x) => x.id !== subj.id) };
+  assert.doesNotThrow(() => buildExamsIcsContent(orphaned, { type: 'degree', id: degreeId! }));
+  assert.doesNotThrow(() => buildIcsCalendarContent(orphaned, 'S1', { type: 'course', id: other.id }));
+  assert.ok(!validateState({ ...withExams, config: { ...withExams.config, exams: [{ ...withExams.config.exams![0], subjectName: 'x\u0000y' }] } }).valid, 'Caracteres de control');
   return 'lectura, asignación, validación y .ics OK';
 });
 

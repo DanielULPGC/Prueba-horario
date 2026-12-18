@@ -10,6 +10,7 @@ import readXlsxFile from 'read-excel-file/browser';
 import writeXlsxFile, { Row } from 'write-excel-file/browser';
 import {
   AppState,
+  ExamEntry,
   DAY_LABELS,
   DayId,
   Professor,
@@ -864,22 +865,52 @@ export function buildIcsCalendarContent(
   });
 
   // Exámenes importados del calendario de exámenes de la Facultad (sin exámenes, el resultado no cambia).
-  (state.config.exams??[]).filter(e=>examSemester(state,e)===semesterId&&(filter.type==='course'?e.courseIds.includes(filter.id):examInvolvesProfessor(state,e,filter.id)))
-    .sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id)).forEach(e=>{
-      const day=new Date(e.date+'T00:00:00Z');
-      const timed=e.startHour!==undefined&&e.endHour!==undefined;
-      const uid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,'examen',e.id]))).map(b=>b.toString(16).padStart(2,'0')).join('');
-      const next=new Date(day.getTime()+86400000);
-      const ymd=(d:Date)=>`${d.getUTCFullYear()}${pad(d.getUTCMonth()+1)}${pad(d.getUTCDate())}`;
-      const names=examSubjects(state,e).map(s=>s.name);
-      const desc=[`Convocatoria: ${EXAM_CALL_LABEL[e.call]}`,e.groups?.length?`Grupo(s): ${e.groups.join(', ')}`:'',e.oral?'Examen oral':'',!timed&&e.hourText&&e.hourText!=='*'?`Hora: ${e.hourText}`:'',!timed?'Hora y aula por confirmar en el calendario de exámenes':'',names.length>1?`Asignaturas: ${names.join('; ')}`:'','BORRADOR SIN APROBACIÓN INSTITUCIONAL'].filter(Boolean).join(' | ');
-      lines.push('BEGIN:VEVENT',`UID:${uid}@educ.ulpgc.es`,`DTSTAMP:${dtStamp}`,
-        ...(timed?[`DTSTART;TZID=Atlantic/Canary:${fmtDate(day,e.startHour!)}`,`DTEND;TZID=Atlantic/Canary:${fmtDate(day,e.endHour!)}`]:[`DTSTART;VALUE=DATE:${ymd(day)}`,`DTEND;VALUE=DATE:${ymd(next)}`]),
-        'STATUS:TENTATIVE',`SUMMARY:${escapeIcs(`EXAMEN${e.oral?' ORAL':''}: ${e.subjectName}`)}`,`LOCATION:${escapeIcs(e.room??'')}`,`DESCRIPTION:${escapeIcs(desc)}`,'END:VEVENT');
-    });
+  lines.push(...examEventLines(state,(state.config.exams??[]).filter(e=>examSemester(state,e)===semesterId&&(filter.type==='course'?e.courseIds.includes(filter.id):examInvolvesProfessor(state,e,filter.id))),dtStamp));
 
   lines.push('END:VCALENDAR');
   return lines.map(foldIcsLine).join('\r\n')+'\r\n';
+}
+
+const icsDayStamp=(d:Date)=>`${d.getUTCFullYear()}${String(d.getUTCMonth()+1).padStart(2,'0')}${String(d.getUTCDate()).padStart(2,'0')}`;
+const icsHourStamp=(d:Date,hour:number)=>{
+  const minutes=Math.round(hour*60);if(!Number.isFinite(hour)||minutes<0||minutes>1440||Math.abs(hour*60-minutes)>1e-8)throw new Error('Hora inválida');
+  const m=minutes%1440,dt=new Date(d.getTime()+Math.floor(minutes/1440)*86400000);
+  return `${icsDayStamp(dt)}T${String(Math.floor(m/60)).padStart(2,'0')}${String(m%60).padStart(2,'0')}00`;
+};
+/** Eventos .ics de los exámenes importados. Con hora, evento con hora; sin ella, evento de día completo. */
+function examEventLines(state:AppState,exams:ExamEntry[],dtStamp:string):string[]{
+  const lines:string[]=[];
+  [...exams].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id)).forEach(e=>{
+    const day=new Date(e.date+'T00:00:00Z');
+    const timed=e.startHour!==undefined&&e.endHour!==undefined;
+    const uid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,'examen',e.id]))).map(b=>b.toString(16).padStart(2,'0')).join('');
+    const names=examSubjects(state,e).map(s=>s.name);
+    const desc=[`Convocatoria: ${EXAM_CALL_LABEL[e.call]}`,e.groups?.length?`Grupo(s): ${e.groups.join(', ')}`:'',e.oral?'Examen oral':'',!timed&&e.hourText&&e.hourText!=='*'?`Hora: ${e.hourText}`:'',!timed?'Hora y aula por confirmar en el calendario de exámenes':'',names.length>1?`Asignaturas: ${names.join('; ')}`:'','BORRADOR SIN APROBACIÓN INSTITUCIONAL'].filter(Boolean).join(' | ');
+    lines.push('BEGIN:VEVENT',`UID:${uid}@educ.ulpgc.es`,`DTSTAMP:${dtStamp}`,
+      ...(timed?[`DTSTART;TZID=Atlantic/Canary:${icsHourStamp(day,e.startHour!)}`,`DTEND;TZID=Atlantic/Canary:${icsHourStamp(day,e.endHour!)}`]:[`DTSTART;VALUE=DATE:${icsDayStamp(day)}`,`DTEND;VALUE=DATE:${icsDayStamp(new Date(day.getTime()+86400000))}`]),
+      'STATUS:TENTATIVE',`SUMMARY:${escapeIcsText(`EXAMEN${e.oral?' ORAL':''}: ${e.subjectName}`)}`,`LOCATION:${escapeIcsText(e.room??'')}`,`DESCRIPTION:${escapeIcsText(desc)}`,'END:VEVENT');
+  });
+  return lines;
+}
+
+/** Calendario solo de exámenes de un curso, de un docente o de una titulación entera. */
+export function buildExamsIcsContent(state:AppState,filter:{type:'course'|'professor'|'degree';id:string}):string{
+  const exams=(state.config.exams??[]).filter(e=>filter.type==='degree'?e.degreeId===filter.id:filter.type==='course'?e.courseIds.includes(filter.id):examInvolvesProfessor(state,e,filter.id));
+  const stamp=`${new Date().toISOString().replace(/[-:]/g,'').split('.')[0]}Z`;
+  const lines=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//ULPGC eDUC//Gestor Horario//ES','CALSCALE:GREGORIAN',
+    `X-WR-CALNAME:${escapeIcsText(`BORRADOR Exámenes ${state.config.facultyAcronym} ${state.config.academicYear}`)}`,'X-WR-TIMEZONE:Atlantic/Canary','X-EDUC-STATUS:BORRADOR-SIN-APROBACION',
+    'BEGIN:VTIMEZONE','TZID:Atlantic/Canary',
+    'BEGIN:DAYLIGHT','DTSTART;VALUE=DATE-TIME:19960331T010000','TZOFFSETFROM:+0000','TZOFFSETTO:+0100','TZNAME:WEST','RRULE:FREQ=YEARLY;BYMONTH=3;BYDAY=-1SU','END:DAYLIGHT',
+    'BEGIN:STANDARD','DTSTART;VALUE=DATE-TIME:19961027T020000','TZOFFSETFROM:+0100','TZOFFSETTO:+0000','TZNAME:WET','RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU','END:STANDARD','END:VTIMEZONE',
+    ...examEventLines(state,exams,stamp),'END:VCALENDAR'];
+  return lines.map(foldIcsLine).join('\r\n')+'\r\n';
+}
+
+export function exportExamsIcs(state:AppState,filter:{type:'course'|'professor'|'degree';id:string}):void{
+  if(!(state.config.exams??[]).length)throw new Error('No hay exámenes importados.');
+  const label=filter.type==='degree'?state.degrees.find(d=>d.id===filter.id)?.shortName:filter.type==='course'?state.courses.find(c=>c.id===filter.id)?.fullTitle:state.professors.find(p=>p.id===filter.id)?.name;
+  const safe=(label??filter.id).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+  triggerDownload(new Blob([buildExamsIcsContent(state,filter)],{type:'text/calendar;charset=utf-8;'}),`borrador_examenes_${safe}.ics`);
 }
 
 export function exportIcsCalendar(
