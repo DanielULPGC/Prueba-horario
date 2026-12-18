@@ -3,7 +3,7 @@ import {fitsAllWeeks,outdatedDates,semesterCalendar} from './teachingDates';
 import {teamOf} from './teachingTeam';
 import {describeChange,staleChanges} from './subjectDateChanges';
 
-export type PendingTarget='calendar'|'professors'|'conflicts';
+export type PendingTarget='calendar'|'professors'|'conflicts'|'exams';
 /** Un paso de la guía del curso. done = null: opcional, no se puede saber si está hecho. */
 export type Check={id:string;title:string;detail:string;done:boolean|null;target:PendingTarget;action:string;items:string[]};
 const SEMESTERS:SemesterId[]=['S1','S2'];
@@ -26,7 +26,7 @@ export function courseChecks(state:AppState,conflictErrors:number):Check[]{
   detail:'Opcional. Al subir el PDF se rellenan las fechas de cada semestre y las vacaciones. Los festivos del BOE y del BOC no vienen en él.'});
 
  const exams=state.config.exams??[];
- out.push({id:'exams',title:'Calendario de exámenes (PDF)',done:exams.length>0?true:null,target:'calendar',action:'Abrir Calendario',items:[],
+ out.push({id:'exams',title:'Calendario de exámenes (PDF)',done:exams.length>0?true:null,target:'exams',action:'Abrir Exámenes',items:[],
   detail:exams.length>0?`${exams.length} exámenes importados; salen en las exportaciones .ics.`:'Opcional. Suba los PDF de exámenes de cada titulación y saldrán en las exportaciones del calendario (.ics).'});
 
  const bad=SEMESTERS.filter(s=>{const c=semesterCalendar(state,s);return !c||!fitsAllWeeks(c);});
