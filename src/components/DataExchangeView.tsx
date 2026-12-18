@@ -27,6 +27,8 @@ import {
   downloadGrid,
   validateImportedJsonState,
 } from '../utils/excelCsv';
+import { ExportChanges } from './ExportChanges';
+import { recordExport } from '../utils/exportBaseline';
 import { decodeFullBackup, isFullBackup, MAX_FULL_BACKUP, type FullBackup } from '../engine/fullBackup';
 
 interface DataExchangeViewProps {
@@ -65,6 +67,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
   const [targetCourseId, setTargetCourseId] = useState<string>('');
   const [targetSemesterId, setTargetSemesterId] = useState<SemesterId>(semesterId);
   const [icsType, setIcsType] = useState<'course' | 'professor'>('course');
+  const [exportTick, setExportTick] = useState(0);
   const [icsTargetId, setIcsTargetId] = useState<string>(state.courses[0]?.id ?? '');
   const [confirmReset, setConfirmReset] = useState(false);
   const [parseError, setParseError] = useState<string | null>(null);
@@ -190,7 +193,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
           </li>
           <li>
             <h3 className="text-sm font-bold text-slate-900 mb-2">2. Descargue su cuadrante y modifíquelo</h3>
-            <button type="button" disabled={!targetCourseId} onClick={() => { downloadGrid(state, targetCourseId, targetSemesterId).then(() => onNotify('Cuadrante descargado.')).catch((err) => setParseError(err instanceof Error ? err.message : String(err))); }} className="inline-flex items-center gap-1.5 min-h-11 px-4 text-sm font-medium text-slate-800 bg-white border border-slate-400 rounded-lg hover:bg-slate-50 disabled:text-slate-500 disabled:border-slate-300">
+            <button type="button" disabled={!targetCourseId} onClick={() => { downloadGrid(state, targetCourseId, targetSemesterId).then(() => { recordExport(state, { semester: targetSemesterId, type: 'course', id: targetCourseId }); setExportTick((t) => t + 1); onNotify('Cuadrante descargado.'); }).catch((err) => setParseError(err instanceof Error ? err.message : String(err))); }} className="inline-flex items-center gap-1.5 min-h-11 px-4 text-sm font-medium text-slate-800 bg-white border border-slate-400 rounded-lg hover:bg-slate-50 disabled:text-slate-500 disabled:border-slate-300">
               <Download className="w-4 h-4" />
               Descargar cuadrante del grupo
             </button>
@@ -468,7 +471,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             disabled={!icsTargetId}
             onClick={() => {
               if (!icsTargetId) return;
-              try { exportIcsCalendar(state, semesterId, { type: icsType, id: icsTargetId }); onNotify(`Calendario de borrador .ics (${semesterId}) descargado.`); } catch(e) { setParseError(e instanceof Error?e.message:String(e)); }
+              try { exportIcsCalendar(state, semesterId, { type: icsType, id: icsTargetId }); recordExport(state, { semester: semesterId, type: icsType, id: icsTargetId }); setExportTick((t) => t + 1); onNotify(`Calendario de borrador .ics (${semesterId}) descargado.`); } catch(e) { setParseError(e instanceof Error?e.message:String(e)); }
             }}
             className="inline-flex items-center gap-1.5 px-4 py-2 text-xs font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50 transition-colors whitespace-nowrap"
           >
@@ -476,6 +479,7 @@ export const DataExchangeView: React.FC<DataExchangeViewProps> = ({
             Descargar borrador .ics ({semesterId})
           </button>
         </div>
+        <ExportChanges state={state} target={icsTargetId ? { semester: semesterId, type: icsType, id: icsTargetId } : null} tick={exportTick} />
       </section>
 
       {/* Row 3: Local Storage Backup & Reset */}

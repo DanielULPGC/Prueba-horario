@@ -6,7 +6,7 @@ import { CourseSelect } from './CourseSelect';
 import { BrandLogo } from './BrandLogo';
 import { courseMoment, nextHoliday, todayUtc } from '../engine/teachingDates';
 
-export type HomeTarget = 'conflicts' | 'data' | 'incidents' | 'reservations' | 'calendar' | 'pdf' | 'versions' | 'indicators' | 'professors';
+export type HomeTarget = 'conflicts' | 'data' | 'incidents' | 'reservations' | 'calendar' | 'pdf' | 'versions' | 'indicators' | 'professors' | 'pending';
 
 interface Props {
   state: AppState;
@@ -18,6 +18,7 @@ interface Props {
   onGenerate: () => void;
   onBackup: () => void;
   onNewCourse: () => void;
+  pending: number;
 }
 
 function Task({ icon: Icon, title, text, onClick }: { icon: LucideIcon; title: string; text: string; onClick: () => void }) {
@@ -44,7 +45,7 @@ function Group({ title, children }: { title: string; children: React.ReactNode }
   );
 }
 
-export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onNavigate, onGenerate, onBackup, onNewCourse }: Props) {
+export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onNavigate, onGenerate, onBackup, onNewCourse, pending }: Props) {
   const [course, setCourse] = useState('');
   const sessions = state.sessions.filter((s) => s.semesterId === semester);
   const groups = new Set(sessions.map((s) => s.courseId)).size;
@@ -95,6 +96,11 @@ export function HomeView({ state, semester, onSemester, errors, onOpenGroup, onN
               {errors === 1 ? '1 solapamiento por revisar' : `${errors} solapamientos por revisar`}
             </button>
           ) : <span className="font-semibold text-emerald-800">Sin solapamientos detectados.</span>}
+          {pending > 0 && (
+            <button type="button" onClick={() => onNavigate('pending')} className="min-h-6 font-semibold text-amber-900 underline">
+              {pending === 1 ? '1 paso pendiente del curso' : `${pending} pasos pendientes del curso`}
+            </button>
+          )}
           <span className="text-slate-600">Borrador de trabajo: no es un horario aprobado.</span>
         </div>
         {findings.length > 0 && (

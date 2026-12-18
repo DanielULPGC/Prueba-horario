@@ -74,3 +74,16 @@ export function staleChanges(state:AppState):SubjectDateChange[]{
   return days.length===0;
  });
 }
+
+/** «17 sep: sin clase» o «17 sep → 24 sep», para marcas breves. */
+export function changeBrief(c:SubjectDateChange):string{
+ const short=(iso:string)=>{const d=fromIso(iso);return d?`${d.getUTCDate()} ${MONTHS[d.getUTCMonth()].slice(0,3)}`:iso;};
+ return c.kind==='cancelled'?`${short(c.date)}: sin clase`:`${short(c.date)} → ${short(c.toDate??'')}`;
+}
+
+/** Cambios puntuales que afectan a una sesión del cuadrante (vacío casi siempre). */
+export function sessionChangeNotes(state:AppState,session:ScheduledSession):string[]{
+ const all=state.config.subjectDateChanges;
+ if(!all||!all.length)return [];
+ return all.filter(c=>changeAppliesTo(state,c,session)).sort((a,b)=>a.date.localeCompare(b.date)).map(changeBrief);
+}

@@ -64,7 +64,7 @@ export function NewCourseDialog({ state, onClose, onConfirm }: { state: AppState
             <label className="text-sm font-medium text-slate-700">Fin<input type="date" className={input} value={dates[s][1]} onChange={(e) => set(s, 1, e.target.value)} /></label>
           </fieldset>
         ))}
-        <p className="text-xs text-slate-600">Las fechas propuestas son orientativas: confírmelas con el calendario oficial. Después se abre «Calendario» para añadir los festivos.</p>
+        <p className="text-xs text-slate-600">Las fechas propuestas son orientativas: confírmelas con el calendario oficial. Después se abre «Pendientes» con los pasos que faltan: festivos, profesorado y comprobaciones.</p>
         {(error || problem) && <p role="alert" className="text-sm text-red-700">{error || problem}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" onClick={onClose} disabled={busy} className="px-4 py-2 text-sm border border-slate-300 rounded-lg">Cancelar</button>

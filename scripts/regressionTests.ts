@@ -35,6 +35,9 @@ import { readFileSync } from 'node:fs';
 import { withoutAllProfessors, teamOf } from '../src/engine/teachingTeam';
 import { planDateChange, staleChanges } from '../src/engine/subjectDateChanges';
 import { subjectClassDays } from '../src/engine/occurrences';
+import { courseChecks, pendingCount, subjectsWithoutTeacher } from '../src/engine/pendingItems';
+import { summarize, takeBaseline, isEmptySummary } from '../src/engine/exportSummary';
+import { sessionChangeNotes } from '../src/engine/subjectDateChanges';
 
 interface TestResult {
   name: string;
@@ -1108,7 +1111,8 @@ runTest('Cambios puntuales: cancelar o trasladar un día de una asignatura (mode
   assert.equal(validateState(stCancel).valid, true, validateState(stCancel).error ?? 'El estado con un cambio debe validar');
   const icsCancel = ics(stCancel);
   assert.ok(icsCancel.includes(`${iso(target.date)}T`) && exCount(icsCancel) >= 1, 'La cancelación debe quedar como EXDATE');
-  assert.equal((icsCancel.match(/BEGIN:VEVENT/g) ?? []).length, (base.match(/BEGIN:VEVENT/g) ?? []).length, 'Cancelar no añade eventos');
+  assert.equal((icsCancel.match(/BEGIN:VEVENT/g) ?? []).length, (base.match(/BEGIN:VEVENT/g) ?? []).length + 1, 'Cancelar añade solo un aviso');
+  assert.ok(icsCancel.includes('SUMMARY:Sin clase: ') && icsCancel.includes('TRANSP:TRANSPARENT'), 'El aviso de «Sin clase» no debe ocupar el calendario');
 
   // Traslado: EXDATE + un evento suelto en el día nuevo, con hora distinta.
   const free = days.map((d) => d.date);
@@ -1119,7 +1123,8 @@ runTest('Cambios puntuales: cancelar o trasladar un día de una asignatura (mode
   const stMove: AppState = { ...st, config: { ...st.config, subjectDateChanges: [move.change] } };
   assert.equal(validateState(stMove).valid, true, validateState(stMove).error);
   const icsMove = ics(stMove);
-  assert.equal((icsMove.match(/BEGIN:VEVENT/g) ?? []).length, (base.match(/BEGIN:VEVENT/g) ?? []).length + 1, 'Trasladar añade exactamente un evento');
+  assert.equal((icsMove.match(/BEGIN:VEVENT/g) ?? []).length, (base.match(/BEGIN:VEVENT/g) ?? []).length + 2, 'Trasladar añade el evento nuevo y un aviso en la hora original');
+  assert.ok(icsMove.includes('SUMMARY:Se traslada al '), 'Aviso de traslado en la hora original');
   assert.ok(icsMove.includes(`DTSTART;TZID=Atlantic/Canary:${iso(toDate)}T160000`) && icsMove.includes(`DTEND;TZID=Atlantic/Canary:${iso(toDate)}T180000`), 'El evento trasladado debe usar el día y la hora nuevos');
   assert.ok(exCount(icsMove) >= 1);
 
@@ -1147,6 +1152,64 @@ runTest('Cambios puntuales: cancelar o trasladar un día de una asignatura (mode
   const strip = (t: string) => t.replace(/DTSTAMP:.*\r\n/g, '');
   assert.equal(strip(ics(orphan)), strip(base), 'Un cambio huérfano no altera el .ics');
   return `Cancelar y trasladar OK; ${days.length} días de clase en «${subj.name}»`;
+});
+
+runTest('Pendientes: guía del curso, marcas en el cuadrante y resumen de lo cambiado desde la última exportación', () => {
+  const st: AppState = structuredClone(seed);
+  const subj = st.subjects.find((x) => x.semesterId === 'S1' && st.sessions.some((y) => y.subjectId === x.id) && subjectClassDays(st, x.id).length > 3 && !x.sharedOfferKey)!;
+  const target = { semester: 'S1' as const, type: 'course' as const, id: subj.courseId };
+
+  // Guía del curso: todos los pasos existen, y los de profesorado reflejan los datos.
+  const checks = courseChecks(st, 0);
+  assert.deepEqual(checks.map((c) => c.id), ['official', 'range', 'holidays', 'periods', 'teachers', 'conflicts']);
+  assert.equal(checks[0].done, null, 'El PDF oficial es opcional');
+  const teachers = checks.find((c) => c.id === 'teachers')!;
+  assert.equal(teachers.done, subjectsWithoutTeacher(st).length === 0);
+  assert.equal(courseChecks(st, 3).find((c) => c.id === 'conflicts')!.done, false);
+  assert.ok(pendingCount(courseChecks(st, 3)) >= 1);
+  // Una asignatura con docente deja de figurar como sin docente; la plantilla vacía no la añade.
+  const prof = st.professors[0];
+  if (prof) {
+    const withTeacher: AppState = { ...st, subjects: st.subjects.map((x) => (x.id === subj.id ? { ...x, teamIds: [prof.id] } : x)) };
+    assert.ok(subjectsWithoutTeacher(withTeacher).length <= subjectsWithoutTeacher(st).length);
+  }
+
+  // Cambios puntuales: aparecen en la guía solo si existen, y sin efecto si la fecha ya no es de clase.
+  const days = subjectClassDays(st, subj.id);
+  const plan = planDateChange(st, { subjectId: subj.id, date: days[1].date, slotId: days[1].session.slotId, kind: 'cancelled' });
+  assert.ok('change' in plan);
+  const withChange: AppState = { ...st, config: { ...st.config, subjectDateChanges: [plan.change] } };
+  assert.equal(courseChecks(st, 0).some((c) => c.id === 'changes'), false);
+  assert.equal(courseChecks(withChange, 0).find((c) => c.id === 'changes')!.done, true);
+  const orphan: AppState = { ...st, config: { ...st.config, subjectDateChanges: [{ ...plan.change, date: '2026-07-04' }] } };
+  assert.equal(courseChecks(orphan, 0).find((c) => c.id === 'changes')!.done, false);
+
+  // Marca en el cuadrante.
+  const ses = st.sessions.find((x) => x.subjectId === subj.id && x.slotId === days[1].session.slotId && x.day === days[1].session.day)!;
+  assert.deepEqual(sessionChangeNotes(st, ses), []);
+  assert.equal(sessionChangeNotes(withChange, ses).length, 1);
+  assert.match(sessionChangeNotes(withChange, ses)[0], /sin clase/);
+
+  // Resumen desde la última exportación.
+  const base = takeBaseline(st, target, new Date('2026-12-18T09:00:00Z'));
+  assert.ok(isEmptySummary(summarize(base, st, target)), 'Sin cambios no debe haber resumen');
+  assert.ok(JSON.stringify(base).length < 200_000, 'La anotación debe ser pequeña');
+  const moved: AppState = { ...st, sessions: st.sessions.map((x) => (x.id === ses.id ? { ...x, roomId: st.rooms.find((r) => r.id !== x.roomId)!.id } : x)) };
+  const s1 = summarize(base, moved, target);
+  assert.equal(s1.modified.length, 1);
+  assert.match(s1.modified[0], /cambia aula/);
+  const gone: AppState = { ...st, sessions: st.sessions.filter((x) => x.id !== ses.id) };
+  assert.equal(summarize(base, gone, target).removed.length, 1);
+  const s2 = summarize(base, withChange, target);
+  assert.equal(s2.changesAdded.length, 1);
+  assert.equal(s2.added.length + s2.removed.length + s2.modified.length, 0);
+  const base2 = takeBaseline(withChange, target);
+  assert.equal(summarize(base2, st, target).changesRemoved.length, 1);
+  // Otro grupo no se ve afectado por un cambio de este grupo.
+  const other = st.courses.find((c) => c.id !== subj.courseId && st.sessions.some((x) => x.courseId === c.id && x.semesterId === 'S1'))!;
+  const otherT = { semester: 'S1' as const, type: 'course' as const, id: other.id };
+  assert.ok(isEmptySummary(summarize(takeBaseline(st, otherT), moved, otherT)));
+  return `${checks.length} pasos; resumen de exportación correcto`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

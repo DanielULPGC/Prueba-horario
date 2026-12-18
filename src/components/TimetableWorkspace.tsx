@@ -1,3 +1,4 @@
+import { sessionChangeNotes } from '../engine/subjectDateChanges';
 import { sessionInvolves, teacherLabel } from '../engine/teachingTeam';
 import React, { useEffect, useMemo, useState } from 'react';
 import {
@@ -919,6 +920,12 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                       {renderSessionText(ses)}
                                     </p>
 
+                                    {(() => { const notes = sessionChangeNotes(state, ses); return notes.length > 0 && (
+                                      <div className="text-[10px] font-bold px-0.5 line-clamp-2" title={`Cambios de fecha: ${notes.join('; ')}`}>
+                                        {notes.length === 1 ? 'Cambio de fecha' : 'Cambios de fecha'}: {notes.join('; ')}
+                                      </div>
+                                    ); })()}
+
                                     {(prof || (isNonDefaultRoom && room && !roomAlreadyInNote)) && (
                                       <div className="text-[10px] opacity-80 truncate pt-0.5">
                                         {[
@@ -1659,6 +1666,11 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                               )}
                                               {sub?.name}
                                             </div>
+                                            {(() => { const notes = sessionChangeNotes(state, ses); return notes.length > 0 && (
+                                              <div className="text-[10px] font-bold mt-1 line-clamp-2" title={`Cambios de fecha: ${notes.join('; ')}`}>
+                                                {notes.length === 1 ? 'Cambio de fecha' : 'Cambios de fecha'}: {notes.join('; ')}
+                                              </div>
+                                            ); })()}
                                             {prof && (
                                               <div className="text-[10px] opacity-75 mt-1 truncate">
                                                 {prof}
@@ -1859,6 +1871,11 @@ export const TimetableWorkspace: React.FC<TimetableWorkspaceProps> = ({
                                             <div className="text-[11px] font-semibold leading-snug mt-0.5 line-clamp-2">
                                               {sub?.name}
                                             </div>
+                                            {(() => { const notes = sessionChangeNotes(state, ses); return notes.length > 0 && (
+                                              <div className="text-[10px] font-bold mt-1 line-clamp-2" title={`Cambios de fecha: ${notes.join('; ')}`}>
+                                                {notes.length === 1 ? 'Cambio de fecha' : 'Cambios de fecha'}: {notes.join('; ')}
+                                              </div>
+                                            ); })()}
                                             <div className="text-[10px] opacity-80 mt-1 truncate">
                                               {rm?.name ?? 'Aula'}
                                               {isUnavail ? ' · Docente no disponible' : ''}

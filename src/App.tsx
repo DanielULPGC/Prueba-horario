@@ -31,6 +31,7 @@ import {
   Users,
   X,
   Home,
+  ListChecks,
 } from 'lucide-react';
 import { teamOf } from './engine/teachingTeam';
 import { useScheduleStore } from './store/useScheduleStore';
@@ -55,6 +56,8 @@ import { MAX_VERSIONS } from './engine/versionHistory';
 import { BrandLogo } from './components/BrandLogo';
 import { NewCourseDialog, type NewCourse } from './components/NewCourseDialog';
 import { HomeView } from './components/HomeView';
+import { PendingView } from './components/PendingView';
+import { courseChecks, pendingCount } from './engine/pendingItems';
 import { useWeeklyLedgers } from './store/useWeeklyLedgers';
 import { useVersions } from './store/useVersions';
 import type { Version } from './engine/versionHistory';
@@ -97,6 +100,7 @@ const ScenarioComparatorModal = lazy(() =>
 
 type NavSection =
   | 'home'
+  | 'pending'
   | 'timetable'
   | 'degrees'
   | 'subjects'
@@ -290,8 +294,8 @@ export default function App() {
     setDraft(null);
     setShowNewCourse(false);
     setSemesterId('S1');
-    setActiveNav('calendar');
-    showToast(`Curso ${year} preparado. Añada ahora los festivos.`);
+    setActiveNav('pending');
+    showToast(`Curso ${year} preparado. Siga los pasos de «Pendientes».`);
   };
 
   const handleCancelAutoGenerate = () => {
@@ -411,6 +415,9 @@ export default function App() {
     showToast('Nota al pie actualizada.');
   };
 
+  const checks = useMemo(() => courseChecks(state, errorCount), [state, errorCount]);
+  const pendingTotal = pendingCount(checks);
+
   const navItems: {
     id: NavSection;
     label: string;
@@ -420,6 +427,7 @@ export default function App() {
     isAlert?: boolean;
   }[] = [
     { id: 'home', label: 'Inicio', group: '', icon: Home },
+    { id: 'pending', label: 'Pendientes', group: '', icon: ListChecks, count: pendingTotal },
     { id: 'timetable', label: 'Cuadrante', group: 'Horario', icon: CalendarDays },
     { id: 'conflicts', label: 'Conflictos', group: 'Horario', icon: AlertTriangle, count: errorCount, isAlert: errorCount > 0 },
     { id: 'occupancy', label: 'Ocupación de aulas', group: 'Horario', icon: CalendarDays },
@@ -673,6 +681,7 @@ export default function App() {
             </div>
           )}
 
+          {activeNav === 'pending' && <PendingView state={state} checks={checks} onNavigate={setActiveNav} onNewCourse={() => setShowNewCourse(true)} />}
           {activeNav === 'home' && (
             <HomeView
               state={state}
@@ -691,6 +700,7 @@ export default function App() {
               onGenerate={() => setShowAutoGenModal(true)}
               onBackup={downloadFullBackup}
               onNewCourse={() => setShowNewCourse(true)}
+              pending={pendingTotal}
             />
           )}
 

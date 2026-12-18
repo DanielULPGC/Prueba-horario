@@ -33,7 +33,7 @@ import {
 } from '../engine/conflictDetector';
 import { buildCalendar, parseSpanishDateRange } from '../engine/teachingDates';
 import { semesterContext, sessionOccurrence } from '../engine/occurrences';
-import { changeAppliesTo } from '../engine/subjectDateChanges';
+import { changeAppliesTo, dateText } from '../engine/subjectDateChanges';
 
 const MAX_UPLOAD_BYTES = 5 * 1024 * 1024; // 5 MB safety limit
 
@@ -796,6 +796,7 @@ export function buildIcsCalendarContent(
     // EXDATE: festivos y Prácticum (ya calculados en la ocurrencia) y las coincidencias de una misma clase compartida.
     const exDateSet = new Set<string>();
     const moved:{change:SubjectDateChange;start:string;end:string}[]=[];
+    const notices:{change:SubjectDateChange;start:string;end:string;text:string}[]=[];
     let active=0;
     for(let i=0;i<count;i++){
       const t=evDate.getTime()+i*7*86400000,d=new Date(t),stamp=fmtDate(d,slot.startHour);
@@ -805,15 +806,19 @@ export function buildIcsCalendarContent(
       const change=changes.find(c=>c.date===d.toISOString().slice(0,10)&&changeAppliesTo(state,c,ses));
       if(change){
         exDateSet.add(stamp);
+        // En la exportación de un docente, una clase compartida entre grupos se anota una sola vez.
+        const claim=(key:string)=>{
+          const owners=seenPhysical.get(key)??new Set<string>();
+          const first=!(filter.type==='professor'&&ses.sharedOfferKey&&owners.size&&!owners.has(ses.courseId));
+          owners.add(ses.courseId);seenPhysical.set(key,owners);return first;
+        };
+        const target=change.kind==='moved'&&change.toDate?fmtDate(new Date(change.toDate+'T00:00:00Z'),change.toStartHour??slot.startHour):'';
+        if(!claim(JSON.stringify([physicalKey,change.kind,stamp,target])))continue;
+        // Aviso en la hora original: no ocupa el calendario (TRANSP) y explica qué ha pasado con esa clase.
+        notices.push({change,start:stamp,end:fmtDate(d,slot.endHour),text:change.kind==='moved'&&change.toDate?`Se traslada al ${dateText(change.toDate)}: ${summary}`:`Sin clase: ${summary}`});
         if(change.kind==='moved'&&change.toDate){
           const to=new Date(change.toDate+'T00:00:00Z');
-          const h0=change.toStartHour??slot.startHour,h1=change.toEndHour??slot.endHour;
-          const target=fmtDate(to,h0);
-          const key=JSON.stringify([physicalKey,'moved',target]);
-          const owners=seenPhysical.get(key)??new Set<string>();
-          if(filter.type==='professor'&&ses.sharedOfferKey&&owners.size&&!owners.has(ses.courseId)){owners.add(ses.courseId);seenPhysical.set(key,owners);continue;}
-          owners.add(ses.courseId);seenPhysical.set(key,owners);
-          moved.push({change,start:target,end:fmtDate(to,h1)});
+          moved.push({change,start:target,end:fmtDate(to,change.toEndHour??slot.endHour)});
         }
         continue;
       }
@@ -824,13 +829,19 @@ export function buildIcsCalendarContent(
       }
       active++;
     }
-    const emitMoved=()=>moved.forEach(m=>{
+    const emitMoved=()=>{notices.forEach(n=>{
+      const noticeUid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,semesterId,ses.id,n.change.id,'aviso']))).map(b=>b.toString(16).padStart(2,'0')).join('');
+      lines.push('BEGIN:VEVENT',`UID:${noticeUid}@educ.ulpgc.es`,`DTSTAMP:${dtStamp}`,
+        `DTSTART;TZID=Atlantic/Canary:${n.start}`,`DTEND;TZID=Atlantic/Canary:${n.end}`,'TRANSP:TRANSPARENT',
+        `SUMMARY:${escapeIcs(n.text)}`,`LOCATION:${escapeIcs(location)}`,
+        `DESCRIPTION:${escapeIcs([n.change.note?`Cambio puntual: ${n.change.note}`:'Cambio puntual de fecha','BORRADOR SIN APROBACIÓN INSTITUCIONAL'].join(' | '))}`,'END:VEVENT');
+    });moved.forEach(m=>{
       const movedUid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,semesterId,ses.id,m.change.id]))).map(b=>b.toString(16).padStart(2,'0')).join('');
       lines.push('BEGIN:VEVENT',`UID:${movedUid}@educ.ulpgc.es`,`DTSTAMP:${dtStamp}`,
         `DTSTART;TZID=Atlantic/Canary:${m.start}`,`DTEND;TZID=Atlantic/Canary:${m.end}`,'STATUS:TENTATIVE',
         `SUMMARY:${escapeIcs(`${summary} (trasladada)`)}`,`LOCATION:${escapeIcs(location)}`,
         `DESCRIPTION:${escapeIcs([desc,m.change.note?`Cambio puntual: ${m.change.note}`:'Cambio puntual de fecha'].join(' | '))}`,'END:VEVENT');
-    });
+    });};
     if(active===0){emitMoved();return;}
     const exDates=Array.from(exDateSet).sort();
     const uid=Array.from(new TextEncoder().encode(JSON.stringify([state.config.academicYear,semesterId,ses.id]))).map(b=>b.toString(16).padStart(2,'0')).join('');
