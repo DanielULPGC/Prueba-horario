@@ -65,7 +65,10 @@ export function expandEquipoDocente(state:AppState,tables:TeacherTable[],warning
     const yearNumber=Number(groupText.match(/(\d)\s*\.?\s*[º°o]/i)?.[1]??0);
     const groupNumber=Number(groupText.match(/grupo\s+te[oó]rico\s+(\d+)/i)?.[1]??groupText.match(/\b(\d{2})\b/)?.[1]??0);
     const letters=[...new Set(state.courses.filter(c=>c.degreeId===degree.id).map(c=>c.groupCode??''))].sort();
-    const letter=letters.join('')==='AB'&&groupNumber>=1&&groupNumber<=2?letters[groupNumber-1]:undefined;
+    // «2.º C», «2º-D» o «Grupo E»: la letra manda; «01», «02» o «grupo teórico 2» solo valen donde los grupos son A y B.
+    const explicit=groupText.match(/\d\s*\.?\s*[º°o]\.?\s*[-–]?\s*([A-Za-z])\b/)?.[1]??groupText.match(/\bgrupo\s+([A-Za-z])\b/i)?.[1];
+    const byLetter=explicit?letters.find(l=>l.toLowerCase()===explicit.toLowerCase()):undefined;
+    const letter=byLetter??(letters.join('')==='AB'&&groupNumber>=1&&groupNumber<=2?letters[groupNumber-1]:undefined);
 
     const rows:unknown[][]=[['oferta_id','docente']];
     const missing:string[]=[],ambiguous:string[]=[],noTeacher:string[]=[];

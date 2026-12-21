@@ -1481,6 +1481,24 @@ runTest('Calendario de exámenes: rendimiento con plantilla completa y propuesta
   return `${n} exámenes, incidencias en ${Math.round(ms)} ms`;
 });
 
+runTest('Word «Equipo docente»: la letra del grupo («2.º D») decide en titulaciones con grupos C a F', () => {
+  const s = createSeedState();
+  const target = s.subjects.find((o) => o.courseId === 'course-ep-2d' && o.code && s.subjects.filter((x) => x.degreeId === o.degreeId && x.code === o.code).length >= 4)!;
+  assert.ok(target, 'el seed tiene una asignatura de 2.º en varios grupos');
+  const doc = (group: string) => docxOf(
+    `<w:tbl>${wr([wc('Plan'), wc('42'), wc('Curso académico'), wc('2026-2027')])}${wr([wc('Titulación'), wc('Grado en Educación Primaria'), wc('Grupo'), wc(group)])}</w:tbl>`
+    + `<w:tbl>${wr([wc('Asignatura'), wc('Créditos ECTS'), wc('Semestre'), wc('Profesorado')])}${wr([wc(`${target.code}  ${target.name}`), wc('6'), wc(target.semesterId === 'S1' ? '1' : '2'), wc('Ficticia Uno, Ana')])}</w:tbl>`);
+  for (const [group, expected] of [['2.º D', 'course-ep-2d'], ['2.º C', 'course-ep-2c'], ['2º-F', 'course-ep-2f']] as const) {
+    const tables = docxSheets(doc(group), 'eq.docx').map((x) => ({ name: `eq.docx · ${x.sheet}`, rows: x.data }));
+    const p = previewTeacherImport(s, tables);
+    assert.equal(p.errors.length, 0, group);
+    assert.ok(!p.warnings.some((w) => /no se puede decidir el grupo/.test(w)), `${group}: se decide el grupo`);
+    const withTeacher = p.candidate.subjects.filter((o) => o.code === target.code && (o.professorId || o.teamIds?.length));
+    assert.deepEqual(withTeacher.map((o) => o.courseId), [expected], `${group}: solo su grupo`);
+  }
+  return 'grupos C, D y F reconocidos por la letra';
+});
+
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
 let failed = 0;
 for (const r of results) {
