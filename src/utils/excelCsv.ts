@@ -8,6 +8,7 @@ import {validateScheduleIndependently} from '../engine/independentValidator';
 import { validateState } from '../engine/stateValidation';
 import readXlsxFile from 'read-excel-file/browser';
 import writeXlsxFile, { Row } from 'write-excel-file/browser';
+import {buildExamDocument,type ExamDocFilter} from '../engine/examDocument';
 import {
   AppState,
   ExamEntry,
@@ -904,6 +905,30 @@ export function buildExamsIcsContent(state:AppState,filter:{type:'course'|'profe
     'BEGIN:STANDARD','DTSTART;VALUE=DATE-TIME:19961027T020000','TZOFFSETFROM:+0100','TZOFFSETTO:+0000','TZNAME:WET','RRULE:FREQ=YEARLY;BYMONTH=10;BYDAY=-1SU','END:STANDARD','END:VTIMEZONE',
     ...examEventLines(state,exams,stamp),'END:VCALENDAR'];
   return lines.map(foldIcsLine).join('\r\n')+'\r\n';
+}
+
+/** Excel del calendario de exámenes: una hoja por convocatoria. */
+export function buildExamsWorkbook(state:AppState,filter:ExamDocFilter){
+  const doc=buildExamDocument(state,filter);
+  if(!doc.total)throw new Error('No hay exámenes con esa selección.');
+  const line=(text:string):Row=>[{...strCell(text),fontWeight:'bold' as const}];
+  return doc.calls.map(c=>({
+    sheet:c.title.replace(/[\\/?*[\]:]/g,' ').slice(0,31),
+    data:[
+      line(`Calendario de exámenes ${state.config.academicYear} · ${doc.degree}${doc.scope?` · ${doc.scope}`:''}`),
+      line(`${c.title}${c.window?` · ${c.window}`:''}`),
+      line('BORRADOR DE TRABAJO, SIN APROBACIÓN INSTITUCIONAL'),
+      makeHeaderRow(['Curso','Fecha','Día','Hora','Código','Asignatura','Grupos','Aula','Oral']),
+      ...c.years.flatMap(y=>y.rows.map((r):Row=>[y.title,r.date,r.day,r.hour,r.code,r.subject,r.groups,r.room||'Por confirmar',r.oral?'Sí':'No'].map(strCell))),
+    ],
+    columns:[{width:11},{width:12},{width:11},{width:18},{width:10},{width:58},{width:22},{width:18},{width:7}],
+  }));
+}
+export async function exportExamsExcel(state:AppState,filter:ExamDocFilter):Promise<void>{
+  const sheets=buildExamsWorkbook(state,filter);
+  const label=filter.courseId?state.courses.find(c=>c.id===filter.courseId)?.fullTitle:state.degrees.find(d=>d.id===filter.degreeId)?.shortName;
+  const safe=(label??filter.degreeId).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
+  triggerDownload(await writeXlsxFile(sheets).toBlob(),`borrador_examenes_${safe}.xlsx`);
 }
 
 export function exportExamsIcs(state:AppState,filter:{type:'course'|'professor'|'degree';id:string}):void{

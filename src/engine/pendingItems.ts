@@ -27,7 +27,7 @@ export function courseChecks(state:AppState,conflictErrors:number):Check[]{
 
  const exams=state.config.exams??[];
  out.push({id:'exams',title:'Calendario de exámenes',done:exams.length>0?true:null,target:'exams',action:'Abrir Exámenes',items:[],
-  detail:exams.length>0?`${exams.length} exámenes en el calendario; salen en las exportaciones .ics.`:'Opcional. Créelos en la aplicación o suba los PDF de cada titulación y saldrán en las exportaciones del calendario (.ics).'});
+  detail:exams.length>0?`${exams.length} exámenes en el calendario; se descargan en PDF, Excel o .ics.`:'Opcional. Créelos en la aplicación o suba los PDF de cada titulación y saldrán en las exportaciones del calendario (.ics).'});
 
  const bad=SEMESTERS.filter(s=>{const c=semesterCalendar(state,s);return !c||!fitsAllWeeks(c);});
  out.push({id:'range',title:'Fechas de los semestres',done:bad.length===0,target:'calendar',action:'Abrir Calendario',items:[],

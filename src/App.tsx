@@ -53,6 +53,7 @@ import type { CatalogSection } from './components/CatalogsView';
 import { QuickSearchModal, QuickSearchSelection } from './components/QuickSearchModal';
 import { triggerDownload } from './utils/excelCsv';
 import { encodeFullBackup, type FullBackup } from './engine/fullBackup';
+import { useBackupReminder } from './store/useBackupReminder';
 import { MAX_VERSIONS } from './engine/versionHistory';
 import { BrandLogo } from './components/BrandLogo';
 import { NewCourseDialog, type NewCourse } from './components/NewCourseDialog';
@@ -267,9 +268,11 @@ export default function App() {
     showToast('Versión recuperada.');
   };
 
+  const backup = useBackupReminder([state, weekly.ledgers], state.professors.length > 0 || (state.config.exams?.length ?? 0) > 0);
   const downloadFullBackup = () => {
     const content = encodeFullBackup({ state, weekly: weekly.ledgers, versions: versionHistory.versions, scenarios: store.scenarios });
     triggerDownload(new Blob([content], { type: 'application/json;charset=utf-8' }), `copia_completa_educ_${new Date().toISOString().slice(0, 10)}.json`);
+    backup.done();
     showToast(weekly.blocked || versionHistory.error ? 'Copia descargada, pero hay datos protegidos o ilegibles que no incluye.' : 'Copia completa descargada.');
   };
 
@@ -519,6 +522,7 @@ export default function App() {
               </span>
             )}
           </div>
+          <div>{backup.last ? `Última copia: ${new Date(backup.last).toLocaleDateString('es-ES')}` : 'Sin copias registradas'}</div>
         </div>
       </aside>
 
@@ -682,6 +686,20 @@ export default function App() {
                 <Download className="w-3.5 h-3.5" />
                 Descargar copia completa
               </button>
+            </div>
+          )}
+
+          {!store.storageWarning && backup.days !== null && (
+            <div role="status" className="no-print bg-amber-50 border border-amber-300 rounded-xl px-5 py-3 flex flex-wrap items-center justify-between gap-3">
+              <p className="text-sm text-amber-900">
+                Lleva {backup.days} días con cambios que no están en ninguna copia. Todo se guarda solo en este navegador: si se borran sus datos, se pierde.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" onClick={downloadFullBackup} className="min-h-10 inline-flex items-center gap-1.5 px-3 text-sm font-semibold text-amber-900 bg-white border border-amber-300 rounded-lg hover:bg-amber-100">
+                  <Download className="w-4 h-4" aria-hidden="true" /> Descargar copia completa
+                </button>
+                <button type="button" onClick={backup.later} className="min-h-10 px-3 text-sm font-semibold text-amber-900 underline">Recordar mañana</button>
+              </div>
             </div>
           )}
 

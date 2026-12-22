@@ -23,7 +23,7 @@ import { academicDashboard } from '../src/engine/academicDashboard';
 import { sessionInTeachingWeek } from '../src/engine/academicCalendar';
 import { excludeRooms } from '../src/engine/generationLimits';
 import { prepareGenericImport } from '../src/engine/importAdmission';
-import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, buildExamsIcsContent, detectMatrixSemester } from '../src/utils/excelCsv';
+import { buildGridSheets, parseSpreadsheetSheets, buildIcsCalendarContent, buildExamsIcsContent, buildExamsWorkbook, detectMatrixSemester } from '../src/utils/excelCsv';
 import { courseMoment, dateTexts, formatRange, nextHoliday, outdatedDates, syncDates, weekShort } from '../src/engine/teachingDates';
 import { AppState, Professor, ScheduledSession, Subject } from '../src/types/schedule';
 import { zipSync, strToU8 } from 'fflate';
@@ -32,6 +32,8 @@ import { parseDate, parseExamLayout, parseHours, parseWindow } from '../src/engi
 import { guessDegreeId, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
 import { examIssues, proposeExams, subjectUnits } from '../src/engine/examSchedule';
 import { matchRoom } from '../src/engine/roomMatch';
+import { buildExamDocument } from '../src/engine/examDocument';
+import { daysToRemind, noteBackup, noteChange, parseBackupLog, snooze } from '../src/engine/backupReminder';
 import type { PageLayout } from '../src/utils/pdfLayout';
 import { chainReplacement, kindsOf, reconcileSessions, replaceInSubject } from '../src/engine/teachingTeam';
 import { docxSheets } from '../src/utils/docxReader';
@@ -1501,6 +1503,53 @@ runTest('Word «Equipo docente»: la letra del grupo («2.º D») decide en titu
     assert.deepEqual(withTeacher.map((o) => o.courseId), [expected], `${group}: solo su grupo`);
   }
   return 'grupos C, D y F reconocidos por la letra';
+});
+
+runTest('Documento de exámenes: convocatorias, cursos, filtros, Excel sin fórmulas y sin docentes', () => {
+  const seed = createSeedState();
+  const first = seed.subjects.find((s) => s.courseId === 'course-edsoc-1' && s.semesterId === 'S1')!;
+  const third = seed.subjects.find((s) => s.courseId === 'course-edsoc-3' && s.semesterId === 'S1')!;
+  const mk = (id: string, s: typeof first, call: 'ord1' | 'extra', date: string, extra = {}) => ({ id, degreeId: 'deg-edsoc', call, date, subjectName: s.name, subjectIds: [s.id], courseIds: [s.courseId], startHour: 9, endHour: 11, room: 'AULA 1.1', ...extra });
+  const st: AppState = {
+    ...seed,
+    professors: [{ id: 'p1', name: 'Docente Reservado', department: 'x', email: 'd@example.org' }] as unknown as AppState['professors'],
+    subjects: seed.subjects.map((s) => (s.id === first.id ? { ...s, professorId: 'p1' } : s)),
+    config: { ...seed.config, examCalls: { ord1: { from: '2027-01-11', to: '2027-02-05' } }, exams: [
+      mk('ex-2', third, 'ord1', '2027-01-20'), mk('ex-1', first, 'ord1', '2027-01-13', { subjectName: '=1+1' }),
+      mk('ex-3', first, 'extra', '2027-07-05', { startHour: undefined, endHour: undefined, oral: true, room: undefined }),
+    ] },
+  };
+  const all = buildExamDocument(st, { degreeId: 'deg-edsoc', call: 'all' });
+  assert.deepEqual(all.calls.map((c) => [c.call, c.total]), [['ord1', 2], ['extra', 1]]);
+  assert.deepEqual(all.calls[0].years.map((y) => y.title), ['1.º curso', '3.º curso']);
+  assert.equal(all.calls[0].window, 'Del 11/01/2027 al 05/02/2027');
+  assert.deepEqual([all.calls[0].years[0].rows[0].date, all.calls[0].years[0].rows[0].day, all.unconfirmed, all.conflicts], ['13/01/2027', 'miércoles', 1, 0]);
+  assert.equal(buildExamDocument(st, { degreeId: 'deg-edsoc', call: 'ord1', courseId: 'course-edsoc-3' }).total, 1);
+  assert.equal(buildExamDocument(st, { degreeId: 'deg-edpri', call: 'all' }).total, 0);
+  const book = buildExamsWorkbook(st, { degreeId: 'deg-edsoc', call: 'all' });
+  assert.equal(book.length, 2);
+  assert.equal(new Set(book.map((b) => b.sheet)).size, 2);
+  const text = JSON.stringify(book);
+  assert.ok(!text.includes('"value":"=1+1"'), 'texto que empieza por = neutralizado');
+  assert.ok(!(text + JSON.stringify(all)).includes('Docente Reservado'), 'sin docentes');
+  assert.ok(text.includes('BORRADOR') && text.includes('Por confirmar'));
+  assert.throws(() => buildExamsWorkbook(st, { degreeId: 'deg-edpri', call: 'all' }));
+  return '2 convocatorias, 2 cursos';
+});
+
+runTest('Recordatorio de copia: avisa a los 7 días de cambios sin copiar, se pospone y se borra al copiar', () => {
+  const at = (day: number) => new Date(Date.UTC(2027, 0, day, 10));
+  assert.equal(daysToRemind({}, at(30)), null, 'sin cambios no avisa');
+  const changed = noteChange({}, at(1));
+  assert.equal(noteChange(changed, at(5)), changed, 'un cambio posterior no retrasa el aviso');
+  assert.equal(daysToRemind(changed, at(7)), null);
+  assert.equal(daysToRemind(changed, at(8)), 7);
+  const later = snooze(changed, at(8));
+  assert.equal(daysToRemind(later, new Date(at(9).getTime() - 1)), null);
+  assert.equal(daysToRemind(later, at(9)), 8);
+  assert.equal(daysToRemind(noteBackup(at(9)), at(60)), null, 'con copia y sin cambios no avisa');
+  assert.deepEqual([parseBackupLog('{roto'), parseBackupLog('null'), daysToRemind(parseBackupLog('{"pendingSince":"no es fecha"}'), at(60))], [{}, {}, null]);
+  return 'aviso, aplazamiento y copia';
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
