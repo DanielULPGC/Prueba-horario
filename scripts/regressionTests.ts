@@ -32,6 +32,7 @@ import { parseDate, parseExamLayout, parseHours, parseWindow } from '../src/engi
 import { guessDegreeId, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
 import { examClusters, examIssues, proposeExams, splitByGroup, subjectUnits } from '../src/engine/examSchedule';
 import { mirrorExam, sharedOffers } from '../src/engine/examShared';
+import { HELP, helpText, searchHelp } from '../src/data/helpContent';
 import { matchRoom } from '../src/engine/roomMatch';
 import { buildExamDocument } from '../src/engine/examDocument';
 import { daysToRemind, noteBackup, noteChange, parseBackupLog, snooze } from '../src/engine/backupReminder';
@@ -41,7 +42,7 @@ import { docxSheets } from '../src/utils/docxReader';
 import { parseOfficialCalendar, planCalendarImport } from '../src/engine/officialCalendar';
 import { linesFromItems } from '../src/utils/pdfText';
 import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { withoutAllProfessors, teamOf, subjectsOfProfessor } from '../src/engine/teachingTeam';
 import { planDateChange, staleChanges } from '../src/engine/subjectDateChanges';
 import { subjectClassDays } from '../src/engine/occurrences';
@@ -1656,6 +1657,20 @@ runTest('Sin peticiones a terceros: tipografía propia, íntegra y con su licenc
   assert.doesNotMatch(css, /https?:/, 'la hoja de estilos no carga nada externo');
   for (const [, file] of sums) assert.ok(css.includes(file), `${file} se usa`);
   return `${sums.length} ficheros de tipografía`;
+});
+
+runTest('Ayuda: los rótulos citados existen en la aplicación y el buscador ignora tildes y mayúsculas', () => {
+  const files = (dir: string): string[] => readdirSync(dir, { withFileTypes: true }).flatMap((e) => (e.isDirectory() ? files(`${dir}/${e.name}`) : /\.tsx?$/.test(e.name) && e.name !== 'helpContent.ts' ? [`${dir}/${e.name}`] : []));
+  const source = files('src').map((f) => readFileSync(f, 'utf8')).join('\n').replace(/\s+/g, ' ');
+  const quoted = [...new Set(HELP.flatMap((s) => [...helpText(s).matchAll(/«([^»]+)»/g)].map((m) => m[1])))];
+  assert.ok(quoted.length > 25);
+  assert.deepEqual(quoted.filter((q) => !source.includes(q)), [], 'rótulos citados que ya no existen');
+  assert.equal(new Set(HELP.map((s) => s.id)).size, HELP.length);
+  assert.ok(HELP.every((s) => (helpText(s).split('**').length - 1) % 2 === 0));
+  assert.ok(searchHelp('EXAMENES convocatoria').some((s) => s.id === 'examenes'));
+  assert.equal(searchHelp('  ').length, HELP.length);
+  assert.equal(searchHelp('zzzz').length, 0);
+  return `${HELP.length} apartados, ${quoted.length} rótulos`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

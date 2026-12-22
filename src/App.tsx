@@ -33,6 +33,7 @@ import {
   X,
   Home,
   ListChecks,
+  CircleHelp,
 } from 'lucide-react';
 import { teamOf } from './engine/teachingTeam';
 import { useScheduleStore } from './store/useScheduleStore';
@@ -74,6 +75,7 @@ const AutoGenerateModal = lazy(() =>
 const CatalogsView = lazy(() =>
   import('./components/CatalogsView').then((m) => ({ default: m.CatalogsView }))
 );
+const HelpView = lazy(() => import('./components/HelpView').then((m) => ({ default: m.HelpView })));
 const ConflictsView = lazy(() =>
   import('./components/ConflictsView').then((m) => ({ default: m.ConflictsView }))
 );
@@ -118,7 +120,8 @@ type NavSection =
   | 'data'
   | 'pdf'
   | 'calendar'
-  | 'exams';
+  | 'exams'
+  | 'help';
 
 export default function App() {
   const store = useScheduleStore();
@@ -434,6 +437,7 @@ export default function App() {
   }[] = [
     { id: 'home', label: 'Inicio', group: '', icon: Home },
     { id: 'pending', label: 'Pendientes', group: '', icon: ListChecks, count: pendingTotal },
+    { id: 'help', label: 'Ayuda', group: '', icon: CircleHelp },
     { id: 'timetable', label: 'Cuadrante', group: 'Horario', icon: CalendarDays },
     { id: 'conflicts', label: 'Conflictos', group: 'Horario', icon: AlertTriangle, count: errorCount, isAlert: errorCount > 0 },
     { id: 'occupancy', label: 'Ocupación de aulas', group: 'Horario', icon: CalendarDays },
@@ -846,6 +850,7 @@ export default function App() {
             {activeNav === 'calendar' && <CalendarView key={`${semesterId}|${state.config.academicYear}|${state.config.semesters[semesterId].dateRange}`} state={state} semester={semesterId} onSemester={setSemesterId} onUpdateConfig={store.updateConfig} onUpdateDates={store.updatePeriodDates} onNewCourse={() => setShowNewCourse(true)} notify={showToast}/>}
             {activeNav === 'exams' && <ExamsView state={state} onUpdateConfig={store.updateConfig} notify={showToast}/>}
             {activeNav === 'indicators' && <IndicatorsView state={state} semester={semesterId} onSemester={setSemesterId} ledger={weekly.ledgers[semesterId]} versions={versionHistory.versions.length}/>}
+            {activeNav === 'help' && <HelpView onNavigate={setActiveNav} />}
             {activeNav === 'versions' && <VersionsView state={state} weekly={weekly.ledgers} history={versionHistory} onRestore={restoreVersion} notify={showToast}/>}
             {activeNav === 'occupancy' && <RoomOccupancyView key={semesterId} state={state} semester={semesterId} onSemester={setSemesterId} onCommit={p=>{if(relocationCanApply(p,latestState.current)){store.replaceSessionsIfCurrent(p.base,p.sessions);showToast('Cambio de aula solicitado. Puedes deshacerlo.');}else showToast('El horario ha cambiado; comprueba de nuevo.');}}/>}
             {activeNav === 'conflicts' && (
