@@ -52,19 +52,24 @@ export function examIssues(state:AppState):ExamIssue[]{
  const byDate=new Map<string,ExamEntry[]>();
  for(const e of exams){(byDate.get(e.date)??byDate.set(e.date,[]).get(e.date)!).push(e);}
  const profsOf=professorIndex(state);
+ // Los grupos de un mismo examen (asignatura, fecha y hora) dan un solo aviso.
+ const examOf=(e:ExamEntry)=>[e.degreeId,e.call,e.subjectName,e.date,e.startHour??''].join('|');
+ const byExam=new Map<string,string[]>();
+ for(const e of exams)(byExam.get(examOf(e))??byExam.set(examOf(e),[]).get(examOf(e))!).push(e.id);
+ const same=(e:ExamEntry)=>byExam.get(examOf(e))!,first=(e:ExamEntry)=>same(e)[0]===e.id;
  const seen=new Set<string>();
  const add=(i:Omit<ExamIssue,'id'>)=>{const id=`${i.kind}|${[...i.examIds].sort().join('+')}`;if(seen.has(id))return;seen.add(id);out.push({...i,id});};
  for(const e of exams){
   const w=state.config.examCalls?.[e.call];
-  if(w&&(e.date<w.from||e.date>w.to))add({severity:'warning',kind:'window',message:`${e.subjectName}: ${when(e)} cae fuera de las fechas de la ${EXAM_CALL_LABEL[e.call].toLowerCase()} (${w.from.split('-').reverse().join('/')} a ${w.to.split('-').reverse().join('/')}).`,examIds:[e.id]});
-  if(isWeekend(e.date))add({severity:'warning',kind:'weekend',message:`${e.subjectName}: ${when(e)} es fin de semana.`,examIds:[e.id]});
+  if(first(e)&&w&&(e.date<w.from||e.date>w.to))add({severity:'warning',kind:'window',message:`${e.subjectName}: ${when(e)} cae fuera de las fechas de la ${EXAM_CALL_LABEL[e.call].toLowerCase()} (${w.from.split('-').reverse().join('/')} a ${w.to.split('-').reverse().join('/')}).`,examIds:same(e)});
+  if(first(e)&&isWeekend(e.date))add({severity:'warning',kind:'weekend',message:`${e.subjectName}: ${when(e)} es fin de semana.`,examIds:same(e)});
   if(e.subjectIds.some(id=>!state.subjects.some(s=>s.id===id)))add({severity:'warning',kind:'stale',message:`${e.subjectName}: la asignatura ya no existe en la aplicación.`,examIds:[e.id]});
  }
  for(const [,day] of byDate){
   for(let i=0;i<day.length;i++)for(let j=i+1;j<day.length;j++){
    const a=day[i],b=day[j];
    const bothElective=elective.get(a.id)&&elective.get(b.id);
-   if(a.call===b.call&&a.degreeId===b.degreeId&&a.subjectName===b.subjectName&&a.groups?.join()===b.groups?.join()&&a.startHour===b.startHour)add({severity:'warning',kind:'duplicate',message:`${a.subjectName}: está repetido el ${when(a)}.`,examIds:[a.id,b.id]});
+   if(a.call===b.call&&a.degreeId===b.degreeId&&a.subjectName===b.subjectName&&a.courseIds.some(c=>b.courseIds.includes(c))&&a.groups?.join()===b.groups?.join()&&a.startHour===b.startHour)add({severity:'warning',kind:'duplicate',message:`${a.subjectName}: está repetido el ${when(a)}.`,examIds:[a.id,b.id]});
    const shared=a.courseIds.filter(c=>b.courseIds.includes(c));
    if(shared.length&&!bothElective&&a.call===b.call){
     const names=shared.map(c=>courseName.get(c)??c).join(', ');
@@ -102,7 +107,54 @@ export function subjectUnits(state:AppState,degreeId:string):SubjectUnit[]{
  return [...m.values()].sort((a,b)=>a.year-b.year||a.label.localeCompare(b.label,'es'));
 }
 
-export type ProposalOptions={degreeId:string;call:ExamCallId;subjectIds?:string[];starts:number[];duration:number;minGapDays:number;from?:string;to?:string};
+/** Grupos que se examinan juntos: uno por curso, salvo las ofertas compartidas (la misma clase para varios grupos). */
+export type ExamCluster={subjects:Subject[];courseIds:string[]};
+export function examClusters(subjects:Subject[]):ExamCluster[]{
+ const out:(ExamCluster&{keys:Set<string>})[]=[];
+ for(const s of subjects){
+  const c=out.find(x=>x.courseIds.includes(s.courseId)||(!!s.sharedOfferKey&&x.keys.has(s.sharedOfferKey)));
+  if(!c){out.push({subjects:[s],courseIds:[s.courseId],keys:new Set(s.sharedOfferKey?[s.sharedOfferKey]:[])});continue;}
+  c.subjects.push(s);if(!c.courseIds.includes(s.courseId))c.courseIds.push(s.courseId);if(s.sharedOfferKey)c.keys.add(s.sharedOfferKey);
+ }
+ return out.map(({subjects:list,courseIds})=>({subjects:list,courseIds}));
+}
+/** Aulas ordinarias en las que da clase cada grupo: primero las de esa asignatura y después las del resto de su horario, de más a menos uso. */
+function usualRooms(state:AppState){
+ const ordinary=new Map(state.rooms.filter(r=>r.type==='ordinaria').map(r=>[r.id,r]));
+ const courseOf=new Map(state.subjects.map(s=>[s.id,s.courseId]));
+ const count=new Map<string,Map<string,number>>();
+ const add=(k:string,room:string)=>{const m=count.get(k)??count.set(k,new Map()).get(k)!;m.set(room,(m.get(room)??0)+1);};
+ for(const x of state.sessions)if(ordinary.has(x.roomId)){add(`s|${x.subjectId}`,x.roomId);const c=courseOf.get(x.subjectId);if(c)add(`c|${c}`,x.roomId);}
+ const ranked=(k:string)=>[...count.get(k)??[]].sort((a,b)=>b[1]-a[1]||a[0].localeCompare(b[0])).map(([id])=>ordinary.get(id)!);
+ return (c:ExamCluster):Room[]=>[...new Set([...c.subjects.flatMap(s=>ranked(`s|${s.id}`)),...c.courseIds.flatMap(id=>ranked(`c|${id}`))])];
+}
+/** Un aula distinta para cada grupo: la habitual si está libre; si no, la primera libre. Null en los grupos que se quedan sin aula. */
+function assignRooms(rooms:Room[],busy:Set<string>,wanted:Room[][]):(Room|null)[]{
+ const taken=new Set(busy);
+ const free=(r:Room)=>!taken.has(roomKey(r.name))&&!taken.has(roomKey(r.shortName));
+ const take=(r:Room|undefined)=>{if(!r)return null;taken.add(roomKey(r.name));return r;};
+ const out=wanted.map(list=>take(list.find(free)));
+ return out.map(r=>r??take(rooms.find(free)));
+}
+const groupCodes=(state:AppState,courseIds:string[])=>courseIds.map(id=>state.courses.find(c=>c.id===id)?.groupCode).filter((g):g is string=>!!g);
+const uniqueId=(base:string,used:Set<string>)=>{let id=base;for(let n=2;used.has(id);n++)id=`${base}-${n}`;used.add(id);return id;};
+
+/** Divide un examen de varios grupos en uno por grupo, con la misma fecha y hora y un aula libre para cada uno. */
+export function splitByGroup(state:AppState,entry:ExamEntry,others:ExamEntry[]):ExamEntry[]{
+ const clusters=examClusters(examSubjects(state,entry));
+ if(clusters.length<2)return [entry];
+ const busy=entry.startHour!==undefined&&entry.endHour!==undefined?busyRooms(others,entry.date,entry.startHour,entry.endHour):new Set<string>();
+ const usual=usualRooms(state);
+ const rooms=assignRooms(state.rooms.filter(r=>r.type==='ordinaria'),busy,clusters.map(usual));
+ const used=new Set(others.map(e=>e.id));
+ const {room:_room,roomId:_roomId,groups:_groups,...rest}=entry;
+ return clusters.map((c,i)=>{
+  const codes=groupCodes(state,c.courseIds),room=rooms[i];
+  return {...rest,id:uniqueId(entry.id,used),subjectIds:c.subjects.map(s=>s.id),courseIds:c.courseIds,...(codes.length?{groups:codes}:{}),...(room?{room:room.name,roomId:room.id}:{})};
+ });
+}
+
+export type ProposalOptions={degreeId:string;call:ExamCallId;subjectIds?:string[];starts:number[];duration:number;minGapDays:number;from?:string;to?:string;/** Un aula para toda la asignatura, en lugar de una por grupo. */oneRoom?:boolean};
 export type Proposal={entries:ExamEntry[];unplaced:{name:string;reason:string}[];notes:string[]};
 const hash=(s:string)=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);};
 
@@ -137,6 +189,8 @@ export function proposeExams(state:AppState,o:ProposalOptions):Proposal{
  const rooms=state.rooms.filter(r=>r.type==='ordinaria');
  const placed:ExamEntry[]=[...existing];
  const profsOf=professorIndex(state);
+ const usual=usualRooms(state),usedIds=new Set((state.config.exams??[]).map(e=>e.id));
+ const keyOf=new Map(state.subjects.filter(s=>s.degreeId===o.degreeId).map(s=>[s.id,unitKey(state,s)]));
  const profBusy=(subs:Subject[],date:string,start:number,end:number)=>{
   const mine=new Set(subs.flatMap(s=>teamOf(s)));
   if(!mine.size)return false;
@@ -147,37 +201,46 @@ export function proposeExams(state:AppState,o:ProposalOptions):Proposal{
  const out:ExamEntry[]=[],unplaced:Proposal['unplaced']=[];
  const gapOk=(courses:string[],date:string,gap:number)=>courses.every(c=>(used.get(c)??[]).every(d=>Math.abs(dayMs(d)-dayMs(date))/DAY>gap));
  for(const u of list){
-  let slot:{date:string;start:number;room?:Room;relaxed:number}|null=null;
+  let slot:{date:string;start:number;end:number;rooms:Room[];relaxed:number}|null=null;
+  const clusters:ExamCluster[]=o.oneRoom?[{subjects:u.subs,courseIds:u.courseIds}]:examClusters(u.subs);
+  const wanted=clusters.map(usual);
+  const roomsAt=(date:string,start:number,end:number)=>{const r=assignRooms(rooms,busyRooms(placed,date,start,end),wanted);return r.every(x=>x!==null)?r as Room[]:null;};
+  // Si otro grupo de la asignatura ya tiene examen en esta convocatoria, los que faltan van el mismo día y a la misma hora.
+  const sibling=existing.find(e=>e.degreeId===o.degreeId&&e.startHour!==undefined&&e.endHour!==undefined&&e.subjectIds.some(id=>keyOf.get(id)===u.key));
+  if(sibling){const r=roomsAt(sibling.date,sibling.startHour!,sibling.endHour!);if(r)slot={date:sibling.date,start:sibling.startHour!,end:sibling.endHour!,rooms:r,relaxed:0};}
   // Las optativas y menciones solo evitan coincidir con un obligatorio de su curso; las obligatorias dejan huecos que se relajan si no caben.
   const gaps=u.elective?[0]:Array.from({length:o.minGapDays+1},(_,i)=>o.minGapDays-i);
-  for(const gap of gaps){
-   let best:{date:string;start:number;room:Room;load:number}|null=null;
+  if(!slot)for(const gap of gaps){
+   let best:{date:string;start:number;rooms:Room[];load:number}|null=null;
    for(const date of days){
     if(!gapOk(u.courseIds,date,gap))continue;
-    const load=placed.filter(e=>e.date===date).length;
+    const load=new Set(placed.filter(e=>e.date===date).map(e=>`${e.degreeId}|${e.subjectName}`)).size;
     for(const start of o.starts){
      const end=start+o.duration;
      if(profBusy(u.subs,date,start,end))continue;
-     const busy=busyRooms(placed,date,start,end);
-     const room=rooms.find(r=>!busy.has(roomKey(r.name))&&!busy.has(roomKey(r.shortName)));
-     if(!room)continue;
+     const free=roomsAt(date,start,end);
+     if(!free)continue;
      // Se elige el día menos cargado que cumple el hueco (a igualdad, el primero), para repartir los exámenes por toda la convocatoria.
-     if(!best||load<best.load)best={date,start,room,load};
+     if(!best||load<best.load)best={date,start,rooms:free,load};
      break;
     }
    }
-   if(best)slot={date:best.date,start:best.start,room:best.room,relaxed:u.elective?0:o.minGapDays-gap};
+   if(best)slot={date:best.date,start:best.start,end:best.start+o.duration,rooms:best.rooms,relaxed:u.elective?0:o.minGapDays-gap};
    if(slot)break;
   }
-  if(!slot){unplaced.push({name:u.subs[0].name,reason:'No hay un día con aula libre en la convocatoria.'});continue;}
+  if(!slot){unplaced.push({name:u.subs[0].name,reason:clusters.length>1?`No hay un día con ${clusters.length} aulas libres a la vez en la convocatoria.`:'No hay un día con aula libre en la convocatoria.'});continue;}
   const s0=u.subs[0];
-  const entry:ExamEntry={id:`ex-auto-${hash(`${o.degreeId}|${o.call}|${u.key}`)}`,degreeId:o.degreeId,call:o.call,date:slot.date,subjectName:s0.name.replace(/^\d[ºo°]?[A-Za-z]?\s+/,''),
-   subjectIds:u.subs.map(s=>s.id),courseIds:u.courseIds,startHour:slot.start,endHour:slot.start+o.duration,room:slot.room!.name,roomId:slot.room!.id,source:'auto'};
-  out.push(entry);placed.push(entry);
+  const subjectName=s0.name.replace(/^\d[ºo°]?[A-Za-z]?\s+/,'');
+  clusters.forEach((c,i)=>{
+   const codes=groupCodes(state,c.courseIds),room=slot!.rooms[i];
+   const entry:ExamEntry={id:uniqueId(`ex-auto-${hash(`${o.degreeId}|${o.call}|${u.key}|${c.courseIds.join('+')}`)}`,usedIds),degreeId:o.degreeId,call:o.call,date:slot!.date,subjectName,
+    subjectIds:c.subjects.map(s=>s.id),courseIds:c.courseIds,...(codes.length?{groups:codes}:{}),startHour:slot!.start,endHour:slot!.end,room:room.name,roomId:room.id,source:'auto'};
+   out.push(entry);placed.push(entry);
+  });
   if(!u.elective)for(const c of u.courseIds)(used.get(c)??used.set(c,[]).get(c)!).push(slot.date);
-  if(slot.relaxed>0)notes.push(`«${entry.subjectName}»: no cabía con ${o.minGapDays} día${o.minGapDays===1?'':'s'} libre${o.minGapDays===1?'':'s'} entre exámenes del curso; queda con menos.`);
+  if(slot.relaxed>0)notes.push(`«${subjectName}»: no cabía con ${o.minGapDays} día${o.minGapDays===1?'':'s'} libre${o.minGapDays===1?'':'s'} entre exámenes del curso; queda con menos.`);
  }
  if(unplaced.length)notes.push(`${unplaced.length} asignatura${unplaced.length===1?'':'s'} sin colocar.`);
- notes.push('La aplicación no conoce el aforo ni las matrículas: compruebe que cada aula cabe a su grupo.');
+ notes.push('Se usa el aula en la que cada grupo da clase, si está libre. La aplicación no conoce el aforo ni las matrículas: compruebe las aulas.');
  return {entries:out,unplaced,notes};
 }

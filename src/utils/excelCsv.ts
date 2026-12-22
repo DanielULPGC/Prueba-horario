@@ -919,7 +919,7 @@ export function buildExamsWorkbook(state:AppState,filter:ExamDocFilter){
       line(`${c.title}${c.window?` · ${c.window}`:''}`),
       line('BORRADOR DE TRABAJO, SIN APROBACIÓN INSTITUCIONAL'),
       makeHeaderRow(['Curso','Fecha','Día','Hora','Código','Asignatura','Grupos','Aula','Oral']),
-      ...c.years.flatMap(y=>y.rows.map((r):Row=>[y.title,r.date,r.day,r.hour,r.code,r.subject,r.groups,r.room||'Por confirmar',r.oral?'Sí':'No'].map(strCell))),
+      ...c.years.flatMap(y=>y.rows.flatMap(r=>r.parts.map((x):Row=>[y.title,r.date,r.day,r.hour,r.code,r.subject,x.groups,x.room||'Por confirmar',r.oral?'Sí':'No'].map(strCell)))),
     ],
     columns:[{width:11},{width:12},{width:11},{width:18},{width:10},{width:58},{width:22},{width:18},{width:7}],
   }));

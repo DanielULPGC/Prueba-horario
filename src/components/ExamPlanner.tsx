@@ -3,11 +3,11 @@ import { AlertTriangle, ChevronLeft, ChevronRight, Plus, Trash2, Wand2 } from 'l
 import type { AppState, ExamCallId, ExamEntry, FacultyConfig } from '../types/schedule';
 import { EXAM_CALLS, EXAM_CALL_LABEL } from '../engine/examCalendar';
 import { hourLabel } from '../engine/examPlan';
-import { examIssues, proposeExams, subjectUnits, blockedDays, type Proposal } from '../engine/examSchedule';
+import { examClusters, examIssues, proposeExams, splitByGroup, subjectUnits, blockedDays, type Proposal } from '../engine/examSchedule';
 import { matchRoom } from '../engine/roomMatch';
 
 const card = 'bg-white border border-slate-200 rounded-xl p-5 space-y-3';
-const field = 'block mt-1 min-h-10 border border-slate-300 rounded-lg px-2 text-sm bg-white';
+const field = 'block mt-1 max-w-full min-h-10 border border-slate-300 rounded-lg px-2 text-sm bg-white';
 const btn = 'min-h-10 px-3 text-sm font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 inline-flex items-center gap-1.5';
 const primary = 'min-h-10 px-4 text-sm font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50 inline-flex items-center gap-1.5';
 const DAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
@@ -31,7 +31,7 @@ interface Props {
   notify: (message: string) => void;
 }
 
-type Draft = { id?: string; unitKey: string; call: ExamCallId; date: string; start: number; end: number; hasHours: boolean; roomId: string; oral: boolean };
+type Draft = { id?: string; unitKey: string; call: ExamCallId; date: string; start: number; end: number; hasHours: boolean; roomId: string; oral: boolean; split: boolean; follow: boolean };
 
 /** Calendario de exámenes dentro de la aplicación: vista semanal, alta y edición, incidencias y propuesta automática. */
 export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
@@ -45,6 +45,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
   const [starts, setStarts] = useState('9, 12');
   const [duration, setDuration] = useState(2);
   const [gap, setGap] = useState(1);
+  const [oneRoom, setOneRoom] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const editorRef = useRef<HTMLFormElement>(null);
 
@@ -80,7 +81,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
 
   const openNew = (date: string) => {
     setDraftError('');
-    setDraft({ unitKey: units[0]?.key ?? '', call, date, start: 9, end: 11, hasHours: true, roomId: '', oral: false });
+    setDraft({ unitKey: units[0]?.key ?? '', call, date, start: 9, end: 11, hasHours: true, roomId: '', oral: false, split: true, follow: true });
     setTimeout(() => editorRef.current?.querySelector<HTMLElement>('select,input')?.focus(), 0);
   };
   const unitOf = (e: ExamEntry) => units.find((x) => e.subjectIds.some((id) => x.subjectIds.includes(id)));
@@ -88,7 +89,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
     setDraftError('');
     const u = unitOf(e);
     const room = e.roomId ?? matchRoom(state.rooms, e.room)?.id ?? '';
-    setDraft({ id: e.id, unitKey: u?.key ?? '', call: e.call, date: e.date, start: e.startHour ?? 9, end: e.endHour ?? 11, hasHours: e.startHour !== undefined, roomId: room, oral: !!e.oral });
+    setDraft({ id: e.id, unitKey: u?.key ?? '', call: e.call, date: e.date, start: e.startHour ?? 9, end: e.endHour ?? 11, hasHours: e.startHour !== undefined, roomId: room, oral: !!e.oral, split: false, follow: true });
     setTimeout(() => editorRef.current?.querySelector<HTMLElement>('select,input')?.focus(), 0);
   };
 
@@ -99,7 +100,8 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
     if (!u) return setDraftError('Elija la asignatura.');
     if (!/^\d{4}-\d{2}-\d{2}$/.test(draft.date)) return setDraftError('Indique la fecha.');
     if (draft.hasHours && draft.start >= draft.end) return setDraftError('La hora de fin debe ser posterior a la de inicio.');
-    const room = state.rooms.find((r) => r.id === draft.roomId);
+    const split = draft.split && groupsOf(draft) > 1;
+    const room = split ? undefined : state.rooms.find((r) => r.id === draft.roomId);
     const previous = draft.id ? exams.find((e) => e.id === draft.id) : undefined;
     const keepSubjects = !!previous && unitOf(previous)?.key === draft.unitKey;
     const entry: ExamEntry = {
@@ -109,15 +111,23 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
       ...(keepSubjects && previous
         ? { subjectName: previous.subjectName, subjectIds: previous.subjectIds, courseIds: previous.courseIds }
         : { subjectName: u.label.replace(/^\d+º · /, ''), subjectIds: u.subjectIds, courseIds: u.courseIds }),
-      ...(previous?.groups ? { groups: previous.groups } : {}),
+      ...(keepSubjects && previous?.groups ? { groups: previous.groups } : {}),
       ...(draft.hasHours ? { startHour: draft.start, endHour: draft.end } : previous?.hourText ? { hourText: previous.hourText } : {}),
       ...(room ? { room: room.name, roomId: room.id } : {}),
       ...(draft.oral ? { oral: true } : {}),
       ...(previous?.section ? { section: previous.section } : {}),
       source: 'manual',
     };
-    patchExams(draft.id ? exams.map((e) => (e.id === draft.id ? entry : e)) : [...exams, entry]);
-    notify(draft.id ? 'Examen actualizado.' : 'Examen añadido.');
+    const siblings = new Set(keepSubjects && draft.follow ? siblingsOf(previous).map((e) => e.id) : []);
+    const others = exams.filter((e) => e.id !== draft.id).map((e) => {
+      if (!siblings.has(e.id)) return e;
+      const { startHour: _start, endHour: _end, hourText: _text, ...rest } = e;
+      return { ...rest, call: draft.call, date: draft.date, source: 'manual' as const, ...(draft.hasHours ? { startHour: draft.start, endHour: draft.end } : e.hourText ? { hourText: e.hourText } : {}) };
+    });
+    const saved = split ? splitByGroup(state, entry, others) : [entry];
+    patchExams([...others, ...saved]);
+    const noRoom = split ? saved.filter((e) => !e.room).length : 0;
+    notify(split ? `${saved.length} exámenes, uno por grupo${noRoom ? `; ${noRoom} sin aula libre` : ''}.` : draft.id ? (siblings.size ? `Examen actualizado en ${siblings.size + 1} grupos.` : 'Examen actualizado.') : 'Examen añadido.');
     if (draft.call !== call) setCall(draft.call);
     setDraft(null);
   };
@@ -125,7 +135,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
 
   const propose = () => {
     const hours = starts.split(/[ ,;]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 8 && n <= 20);
-    setProposal(proposeExams(state, { degreeId, call, starts: hours.length ? hours : [9], duration, minGapDays: gap }));
+    setProposal(proposeExams(state, { degreeId, call, starts: hours.length ? hours : [9], duration, minGapDays: gap, oneRoom }));
   };
   const applyProposal = () => {
     if (!proposal?.entries.length) return;
@@ -134,11 +144,29 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
     setProposal(null);
   };
 
-  const dayExams = (iso: string) => shown.filter((e) => e.date === iso).sort((a, b) => (a.startHour ?? 99) - (b.startHour ?? 99) || a.subjectName.localeCompare(b.subjectName, 'es'));
+  const courseLabel = (ids: string[]) => ids.map((id) => state.courses.find((c) => c.id === id)).filter((c) => !!c).map((c) => `${c.yearNumber}.º${c.groupCode ? ` ${c.groupCode}` : ''}`).join(', ');
+  const dayExams = (iso: string) => shown.filter((e) => e.date === iso).sort((a, b) => (a.startHour ?? 99) - (b.startHour ?? 99) || a.subjectName.localeCompare(b.subjectName, 'es') || courseLabel(a.courseIds).localeCompare(courseLabel(b.courseIds), 'es'));
   // El fin de semana solo aparece si tiene algún examen: así no queda oculto un examen mal fechado.
   const visibleDays = monday && dayExams(addDays(monday, 6)).length ? 7 : monday && dayExams(addDays(monday, 5)).length ? 6 : 5;
   const outsideWeeks = shown.filter((e) => monday && (e.date < monday || e.date > addDays(monday, 6)));
   const selectedUnit = units.find((u) => u.key === draft?.unitKey);
+  /** Los demás grupos del mismo examen: misma asignatura, convocatoria, fecha y hora. */
+  function siblingsOf(e: ExamEntry | undefined): ExamEntry[] {
+    const key = e && unitOf(e)?.key;
+    return e && key ? exams.filter((x) => x.id !== e.id && x.degreeId === e.degreeId && x.call === e.call && x.date === e.date && x.startHour === e.startHour && unitOf(x)?.key === key) : [];
+  }
+  /** Cuántos exámenes saldrían al separar por grupos lo que se está editando. */
+  function groupsOf(d: Draft): number {
+    const own = exams.find((e) => e.id === d.id);
+    const ids = own && unitOf(own)?.key === d.unitKey ? own.subjectIds : units.find((u) => u.key === d.unitKey)?.subjectIds ?? [];
+    return examClusters(state.subjects.filter((s) => ids.includes(s.id))).length;
+  }
+  const edited = draft?.id ? exams.find((e) => e.id === draft.id) : undefined;
+  const keepsSubject = !!edited && unitOf(edited)?.key === draft?.unitKey;
+  const draftGroups = draft ? groupsOf(draft) : 0;
+  const draftSiblings = keepsSubject ? siblingsOf(edited).length : 0;
+  const draftCourses = keepsSubject ? edited.courseIds : selectedUnit?.courseIds ?? [];
+  const proposedSubjects = new Set(proposal?.entries.map((e) => `${e.date}|${e.startHour}|${e.subjectName}`)).size;
 
   return (
     <section className={card} aria-labelledby="exam-planner-title">
@@ -156,8 +184,8 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
             {EXAM_CALLS.map((c) => <option key={c} value={c}>{EXAM_CALL_LABEL[c]}</option>)}
           </select>
         </label>
-        <label className="text-sm font-medium text-slate-700">Curso o grupo
-          <select className={`${field} max-w-xs`} value={courseId} onChange={(e) => setCourseId(e.target.value)}>
+        <label className="min-w-0 max-w-full text-sm font-medium text-slate-700">Curso o grupo
+          <select className={`${field} sm:max-w-xs`} value={courseId} onChange={(e) => setCourseId(e.target.value)}>
             <option value="">Todos</option>
             {courses.map((c) => <option key={c.id} value={c.id}>{c.fullTitle}</option>)}
           </select>
@@ -197,10 +225,10 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
                       const sev = issueByExam.get(e.id);
                       return (
                         <li key={e.id}>
-                          <button type="button" onClick={() => openEdit(e)} aria-label={`Editar ${e.subjectName}, ${hourLabel(e)}${sev ? ', con incidencias' : ''}`}
+                          <button type="button" onClick={() => openEdit(e)} aria-label={`Editar ${e.subjectName}, ${courseLabel(e.courseIds)}, ${hourLabel(e)}${sev ? ', con incidencias' : ''}`}
                             className={`w-full text-left rounded border px-2 py-1 text-xs break-words hover:bg-slate-50 ${sev?.includes('error') ? 'border-red-400 bg-red-50' : sev ? 'border-amber-400 bg-amber-50' : 'border-slate-300 bg-white'}`}>
                             <span className="block font-semibold text-slate-900">{e.subjectName}</span>
-                            <span className="block text-slate-700">{hourLabel(e)}{e.oral ? ' · oral' : ''}{e.room ? ` · ${e.room}` : ''}</span>
+                            <span className="block text-slate-700">{courseLabel(e.courseIds)} · {hourLabel(e)}{e.oral ? ' · oral' : ''}{e.room ? ` · ${e.room}` : ''}</span>
                             {sev && <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-slate-800"><AlertTriangle className="w-3 h-3" aria-hidden="true" />{sev.includes('error') ? 'Conflicto' : 'Aviso'}</span>}
                           </button>
                         </li>
@@ -219,8 +247,8 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
         <form ref={editorRef} onSubmit={save} className="border border-slate-300 rounded-lg p-4 space-y-3 bg-slate-50" aria-label={draft.id ? 'Editar examen' : 'Nuevo examen'}>
           <h4 className="font-bold text-slate-900">{draft.id ? 'Editar examen' : 'Nuevo examen'}</h4>
           <div className="flex flex-wrap items-end gap-3">
-            <label className="text-sm font-medium text-slate-700">Asignatura
-              <select className={`${field} max-w-sm`} value={draft.unitKey} onChange={(e) => setDraft({ ...draft, unitKey: e.target.value })}>
+            <label className="min-w-0 max-w-full text-sm font-medium text-slate-700">Asignatura
+              <select className={`${field} sm:max-w-sm`} value={draft.unitKey} onChange={(e) => setDraft({ ...draft, unitKey: e.target.value })}>
                 {units.map((u) => <option key={u.key} value={u.key}>{u.label}</option>)}
               </select>
             </label>
@@ -245,9 +273,9 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
                 {HOURS.slice(1).map((h) => <option key={h} value={h}>{h}:00</option>)}
               </select>
             </label>
-            <label className="text-sm font-medium text-slate-700">Aula
-              <select className={`${field} max-w-xs`} value={draft.roomId} onChange={(e) => setDraft({ ...draft, roomId: e.target.value })}>
-                <option value="">Sin aula</option>
+            <label className="min-w-0 max-w-full text-sm font-medium text-slate-700">Aula
+              <select className={`${field} sm:max-w-xs`} disabled={draft.split && draftGroups > 1} value={draft.split && draftGroups > 1 ? '' : draft.roomId} onChange={(e) => setDraft({ ...draft, roomId: e.target.value })}>
+                <option value="">{draft.split && draftGroups > 1 ? 'Una por grupo' : 'Sin aula'}</option>
                 {state.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
             </label>
@@ -255,7 +283,17 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
               <input type="checkbox" checked={draft.oral} onChange={(e) => setDraft({ ...draft, oral: e.target.checked })} /> Examen oral
             </label>
           </div>
-          {selectedUnit && <p className="text-xs text-slate-600">Se aplica a {selectedUnit.subjectIds.length} grupo{selectedUnit.subjectIds.length === 1 ? '' : 's'} de la asignatura.</p>}
+          {draftGroups > 1 && (
+            <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
+              <input type="checkbox" checked={draft.split} onChange={(e) => setDraft({ ...draft, split: e.target.checked })} /> Un aula para cada uno de los {draftGroups} grupos (la habitual, si está libre)
+            </label>
+          )}
+          {draftSiblings > 0 && (
+            <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
+              <input type="checkbox" checked={draft.follow} onChange={(e) => setDraft({ ...draft, follow: e.target.checked })} /> Cambiar también la fecha, la hora y la convocatoria {draftSiblings === 1 ? 'del otro grupo' : `de los otros ${draftSiblings} grupos`}
+            </label>
+          )}
+          {draftCourses.length > 0 && <p className="text-xs text-slate-600">{draftCourses.length === 1 ? 'Grupo' : 'Grupos'}: {courseLabel(draftCourses)}.</p>}
           {draft.id && (() => { const pv = exams.find((e) => e.id === draft.id); return pv && pv.subjectIds.length > (selectedUnit?.subjectIds.length ?? 0) && selectedUnit?.key === draft.unitKey ? <p className="text-xs text-slate-600">Este examen agrupa más asignaturas; se mantienen todas mientras no cambie la asignatura.</p> : null; })()}
           {draftError && <p role="alert" className="text-sm text-red-700">{draftError}</p>}
           <div className="flex flex-wrap gap-2">
@@ -295,17 +333,23 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
             <label className="text-sm font-medium text-slate-700">Días libres entre exámenes de un curso
               <select className={field} value={gap} onChange={(e) => setGap(Number(e.target.value))}>{[0, 1, 2, 3].map((n) => <option key={n} value={n}>{n}</option>)}</select>
             </label>
+            <label className="text-sm font-medium text-slate-700">Aulas
+              <select className={field} value={oneRoom ? 'one' : 'group'} onChange={(e) => setOneRoom(e.target.value === 'one')}>
+                <option value="group">Una por grupo</option>
+                <option value="one">Una por asignatura</option>
+              </select>
+            </label>
             <button type="button" className={btn} onClick={propose}>Calcular propuesta</button>
           </div>
           <p id="starts-help" className="text-xs text-slate-600">Horas separadas por comas, entre 8 y 20 (por ejemplo, 9, 12, 16).</p>
           {proposal && (
             <div className="space-y-2" aria-live="polite">
-              <p className="text-sm font-semibold text-slate-900">{proposal.entries.length === 1 ? '1 examen propuesto' : `${proposal.entries.length} exámenes propuestos`}{proposal.unplaced.length ? `, ${proposal.unplaced.length} sin colocar` : ''}.</p>
+              <p className="text-sm font-semibold text-slate-900">{proposal.entries.length === 1 ? '1 examen propuesto' : `${proposal.entries.length} exámenes propuestos`}{proposedSubjects < proposal.entries.length ? ` de ${proposedSubjects} asignaturas, uno por grupo` : ''}{proposal.unplaced.length ? `, ${proposal.unplaced.length} sin colocar` : ''}.</p>
               {proposal.notes.map((n, k) => <p key={k} className="text-xs text-slate-700">{n}</p>)}
               {proposal.entries.length > 0 && (
                 <ul className="text-xs text-slate-800 list-none p-0 max-h-48 overflow-auto space-y-0.5">
                   {[...proposal.entries].sort((a, b) => a.date.localeCompare(b.date) || (a.startHour ?? 0) - (b.startHour ?? 0)).map((e) => (
-                    <li key={e.id}>{dmy(e.date)} · {hourLabel(e)} · {e.subjectName} · {e.room}</li>
+                    <li key={e.id}>{dmy(e.date)} · {hourLabel(e)} · {e.subjectName} · {courseLabel(e.courseIds)} · {e.room}</li>
                   ))}
                 </ul>
               )}

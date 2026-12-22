@@ -38,8 +38,8 @@ export function ExamDocument({ state, doc }: { state: AppState; doc: ExamDoc }) 
                       <td className={cell}>{r.hour}</td>
                       <td className={cell}>{r.code}</td>
                       <td className={cell}>{r.subject}{r.oral ? ' (oral)' : ''}</td>
-                      <td className={cell}>{r.groups}</td>
-                      <td className={cell}>{r.room || 'Por confirmar'}</td>
+                      <td className={cell}>{r.parts.map((x, k) => <div key={k}>{x.groups}</div>)}</td>
+                      <td className={cell}>{r.parts.map((x, k) => <div key={k}>{x.room || 'Por confirmar'}</div>)}</td>
                     </tr>
                   ))}
                 </tbody>

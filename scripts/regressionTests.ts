@@ -30,7 +30,7 @@ import { zipSync, strToU8 } from 'fflate';
 import { peopleOfCell } from '../src/engine/equipoDocenteWord';
 import { parseDate, parseExamLayout, parseHours, parseWindow } from '../src/engine/examCalendar';
 import { guessDegreeId, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
-import { examIssues, proposeExams, subjectUnits } from '../src/engine/examSchedule';
+import { examClusters, examIssues, proposeExams, splitByGroup, subjectUnits } from '../src/engine/examSchedule';
 import { matchRoom } from '../src/engine/roomMatch';
 import { buildExamDocument } from '../src/engine/examDocument';
 import { daysToRemind, noteBackup, noteChange, parseBackupLog, snooze } from '../src/engine/backupReminder';
@@ -1550,6 +1550,58 @@ runTest('Recordatorio de copia: avisa a los 7 días de cambios sin copiar, se po
   assert.equal(daysToRemind(noteBackup(at(9)), at(60)), null, 'con copia y sin cambios no avisa');
   assert.deepEqual([parseBackupLog('{roto'), parseBackupLog('null'), daysToRemind(parseBackupLog('{"pendingSince":"no es fecha"}'), at(60))], [{}, {}, null]);
   return 'aviso, aplazamiento y copia';
+});
+
+runTest('Exámenes por grupo: un aula para cada uno, la habitual si está libre, y mismo día y hora', () => {
+  const seed = createSeedState();
+  const base: AppState = { ...seed, config: { ...seed.config, exams: [], examCalls: { ord1: { from: '2027-01-11', to: '2027-02-05' } } } };
+  const opts = { degreeId: 'deg-edpri', call: 'ord1' as const, starts: [9, 12], duration: 2, minGapDays: 1 };
+  const p = proposeExams(base, opts);
+  assert.equal(p.unplaced.length, 0);
+  const one = proposeExams(base, { ...opts, oneRoom: true });
+  assert.ok(p.entries.length > one.entries.length, 'más exámenes que asignaturas');
+  const unit = subjectUnits(base, 'deg-edpri').find((u) => u.year === 1 && u.courseIds.length === 4 && base.subjects.find((s) => s.id === u.subjectIds[0])!.semesterId === 'S1')!;
+  const mine = p.entries.filter((e) => e.subjectIds.some((id) => unit.subjectIds.includes(id)));
+  assert.deepEqual(mine.map((e) => e.groups), [['C'], ['D'], ['E'], ['F']]);
+  assert.equal(new Set(mine.map((e) => `${e.date}|${e.startHour}`)).size, 1, 'mismo día y hora');
+  const room = (id: string) => base.rooms.find((r) => r.id === id)!.name;
+  assert.deepEqual(mine.map((e) => room(e.roomId!)), ['AULA 1.1', 'AULA 1.2', 'AULA 2.1', 'AULA 2.5'], 'cada grupo en su aula habitual');
+  // Las ofertas compartidas (una sola clase para varios grupos) siguen siendo un solo examen.
+  const shared = base.subjects.filter((s) => s.degreeId === 'deg-edpri' && s.sharedOfferKey);
+  const key = shared.map((s) => s.sharedOfferKey!).find((k) => shared.filter((s) => s.sharedOfferKey === k).length > 1)!;
+  const together = shared.filter((s) => s.sharedOfferKey === key);
+  assert.equal(examClusters(together).length, 1);
+  const second = proposeExams({ ...base, config: { ...base.config, examCalls: { extra: { from: '2027-06-21', to: '2027-07-16' } } } }, { ...opts, call: 'extra' });
+  assert.equal(second.entries.filter((e) => together.some((s) => e.subjectIds.includes(s.id))).length, 1);
+  // Todas las asignaturas, una sola vez, sin choques ni identificadores repetidos.
+  const all = p.entries.flatMap((e) => e.subjectIds);
+  assert.equal(new Set(all).size, all.length);
+  assert.deepEqual([...all].sort(), one.entries.flatMap((e) => e.subjectIds).sort());
+  const applied: AppState = { ...base, config: { ...base.config, exams: p.entries } };
+  assert.ok(validateState(applied).valid);
+  assert.equal(examIssues(applied).filter((i) => ['room', 'course', 'duplicate'].includes(i.kind)).length, 0);
+  // Si falta un grupo, se propone el mismo día y a la misma hora que los demás.
+  const missing = { ...applied, config: { ...applied.config, exams: p.entries.filter((e) => e !== mine[1]) } };
+  const again = proposeExams(missing, opts).entries;
+  assert.deepEqual([again.length, again[0].date, again[0].startHour, again[0].groups], [1, mine[0].date, mine[0].startHour, ['D']]);
+  // Separar un examen conjunto: aula habitual ocupada por otro examen, se busca otra libre; sin aulas, queda sin asignar.
+  const joint = one.entries.find((e) => e.subjectIds.length === 4 && e.subjectIds.every((id) => unit.subjectIds.includes(id)))!;
+  const blocker = { ...joint, id: 'ex-otro', subjectIds: [], courseIds: [], room: 'AULA 1.1', roomId: 'room-11' };
+  const split = splitByGroup(base, joint, [blocker]);
+  assert.equal(split.length, 4);
+  assert.equal(new Set(split.map((e) => e.roomId)).size, 4);
+  assert.ok(!split.some((e) => e.roomId === 'room-11'));
+  assert.equal(new Set(split.map((e) => e.id)).size, 4);
+  const full = base.rooms.map((r, i) => ({ ...blocker, id: `ex-b${i}`, room: r.name, roomId: r.id }));
+  assert.ok(splitByGroup(base, joint, full).every((e) => !e.room && !e.roomId));
+  // En el documento los grupos comparten fila; un aviso de fecha no se repite por grupo.
+  const doc = buildExamDocument(applied, { degreeId: 'deg-edpri', call: 'ord1' });
+  const row = doc.calls[0].years[0].rows.find((r) => r.date === mine[0].date.split('-').reverse().join('/'))!;
+  assert.deepEqual(row.parts.map((x) => x.groups), ['1.º C', '1.º D', '1.º E', '1.º F']);
+  const late = { ...base, config: { ...base.config, exams: mine.map((e) => ({ ...e, date: '2027-02-13' })) } };
+  const li = examIssues(late);
+  assert.deepEqual(li.map((i) => [i.kind, i.examIds.length]).sort(), [['weekend', 4], ['window', 4]]);
+  return `${p.entries.length} exámenes de ${one.entries.length} asignaturas`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
