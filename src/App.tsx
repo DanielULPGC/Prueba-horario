@@ -512,7 +512,7 @@ export default function App() {
         <div className="px-6 py-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-0.5">
           <BrandLogo className="w-full h-auto mb-2" />
           <div>
-            Guardado local activo
+            {store.storageWarning?.startsWith('Cambios no guardados') ? 'Cambios sin guardar' : 'Guardado local activo'}
             {store.storageUsageKb > 0 && (
               <span className="font-mono tabular-nums text-slate-500">
                 {' '}· {store.storageUsageKb} kB

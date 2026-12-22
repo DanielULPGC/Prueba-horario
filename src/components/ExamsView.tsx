@@ -62,7 +62,7 @@ export function ExamsView({ state, onUpdateConfig, notify }: Props) {
         <p className="text-sm text-slate-600">
           Un calendario solo con exámenes, para una titulación, un curso o un docente. Los exámenes también salen en las exportaciones de horario de cada curso y docente.
         </p>
-        {exams.length === 0 ? <p className="text-sm text-amber-900">Todavía no hay exámenes importados.</p> : (
+        {exams.length === 0 ? <p className="text-sm text-amber-900">Todavía no hay exámenes en el calendario.</p> : (
           <div className="flex flex-wrap items-end gap-3">
             <label className="text-sm font-medium text-slate-700">Para
               <select className={select} value={kind} onChange={(e) => { setKind(e.target.value as typeof kind); setTarget(''); }}>

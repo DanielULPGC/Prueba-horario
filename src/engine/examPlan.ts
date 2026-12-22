@@ -140,6 +140,8 @@ export function planExamImport(state:AppState,degreeId:string,parsed:ParsedExams
  if(outside)warnings.push(`${state.degrees.find(d=>d.id===degreeId)?.shortName??degreeId}: ${outside===1?'1 examen cae':`${outside} exámenes caen`} fuera de las fechas de su convocatoria; compruébelo con el PDF.`);
  if(parsed.academicYear&&parsed.academicYear!==state.config.academicYear)
   warnings.push(`El PDF es del curso ${parsed.academicYear} y la aplicación está en ${state.config.academicYear}.`);
+ const own=(state.config.exams??[]).filter(e=>e.degreeId===degreeId&&(e.source==='manual'||e.source==='auto')).length;
+ if(own&&entries.length)warnings.push(`${state.degrees.find(d=>d.id===degreeId)?.shortName??degreeId}: se ${own===1?'sustituirá 1 examen creado, editado o propuesto':`sustituirán ${own} exámenes creados, editados o propuestos`} en la aplicación por los del PDF. Se puede deshacer.`);
  const kept=(state.config.exams??[]).filter(e=>e.degreeId!==degreeId);
  const exams=[...kept,...entries].sort((a,b)=>a.date.localeCompare(b.date)||a.id.localeCompare(b.id));
  const examCalls={...(state.config.examCalls??{})};

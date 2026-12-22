@@ -10,7 +10,7 @@ const card = 'bg-white border border-slate-200 rounded-xl p-5 space-y-3';
 const field = 'block mt-1 min-h-10 border border-slate-300 rounded-lg px-2 text-sm bg-white';
 const btn = 'min-h-10 px-3 text-sm font-semibold border border-slate-300 rounded-lg hover:bg-slate-50 inline-flex items-center gap-1.5';
 const primary = 'min-h-10 px-4 text-sm font-semibold text-white bg-[#005A8C] rounded-lg hover:bg-[#00466E] disabled:opacity-50 inline-flex items-center gap-1.5';
-const DAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes'];
+const DAYS = ['lunes', 'martes', 'miércoles', 'jueves', 'viernes', 'sábado', 'domingo'];
 const dm = (iso: string) => `${iso.slice(8, 10)}/${iso.slice(5, 7)}`;
 const dmy = (iso: string) => `${dm(iso)}/${iso.slice(0, 4)}`;
 const mondayOf = (iso: string) => {
@@ -114,7 +114,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
       ...(room ? { room: room.name, roomId: room.id } : {}),
       ...(draft.oral ? { oral: true } : {}),
       ...(previous?.section ? { section: previous.section } : {}),
-      source: previous?.source === 'pdf' ? 'pdf' : 'manual',
+      source: 'manual',
     };
     patchExams(draft.id ? exams.map((e) => (e.id === draft.id ? entry : e)) : [...exams, entry]);
     notify(draft.id ? 'Examen actualizado.' : 'Examen añadido.');
@@ -135,6 +135,8 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
   };
 
   const dayExams = (iso: string) => shown.filter((e) => e.date === iso).sort((a, b) => (a.startHour ?? 99) - (b.startHour ?? 99) || a.subjectName.localeCompare(b.subjectName, 'es'));
+  // El fin de semana solo aparece si tiene algún examen: así no queda oculto un examen mal fechado.
+  const visibleDays = monday && dayExams(addDays(monday, 6)).length ? 7 : monday && dayExams(addDays(monday, 5)).length ? 6 : 5;
   const outsideWeeks = shown.filter((e) => monday && (e.date < monday || e.date > addDays(monday, 6)));
   const selectedUnit = units.find((u) => u.key === draft?.unitKey);
 
@@ -174,11 +176,11 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
         <div>
           <div className="flex items-center gap-2 mb-2">
             <button type="button" className={btn} onClick={() => setWeekIdx(Math.max(0, wi - 1))} disabled={wi === 0} aria-label="Semana anterior"><ChevronLeft className="w-4 h-4" aria-hidden="true" /></button>
-            <p className="text-sm font-semibold text-slate-800" aria-live="polite">Semana del {dmy(monday)} al {dmy(addDays(monday, 4))} ({wi + 1} de {weeks.length})</p>
+            <p className="text-sm font-semibold text-slate-800" aria-live="polite">Semana del {dmy(monday)} al {dmy(addDays(monday, visibleDays - 1))} ({wi + 1} de {weeks.length})</p>
             <button type="button" className={btn} onClick={() => setWeekIdx(Math.min(weeks.length - 1, wi + 1))} disabled={wi >= weeks.length - 1} aria-label="Semana siguiente"><ChevronRight className="w-4 h-4" aria-hidden="true" /></button>
           </div>
-          <ol className="grid grid-cols-1 md:grid-cols-5 gap-2 list-none p-0 m-0">
-            {DAYS.map((name, i) => {
+          <ol className={`grid grid-cols-1 gap-2 list-none p-0 m-0 ${visibleDays === 7 ? 'md:grid-cols-7' : visibleDays === 6 ? 'md:grid-cols-6' : 'md:grid-cols-5'}`}>
+            {DAYS.slice(0, visibleDays).map((name, i) => {
               const iso = addDays(monday, i);
               const list = dayExams(iso);
               const off = blocked.has(iso);

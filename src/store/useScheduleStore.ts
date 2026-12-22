@@ -242,7 +242,7 @@ export function useScheduleStore() {
         setStorageWarning(null);
       }
     } catch(e) {
-      setStorageWarning(`Cambios no guardados: ${e instanceof Error?e.message:String(e)}. Exporta una copia JSON.`);
+      setStorageWarning(`Cambios no guardados: ${(e instanceof Error?e.message:String(e)).replace(/\.$/,'')}. Exporta una copia JSON.`);
     }
   }, [state,initial,scenarioLoad]);
 

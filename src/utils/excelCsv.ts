@@ -907,7 +907,7 @@ export function buildExamsIcsContent(state:AppState,filter:{type:'course'|'profe
 }
 
 export function exportExamsIcs(state:AppState,filter:{type:'course'|'professor'|'degree';id:string}):void{
-  if(!(state.config.exams??[]).length)throw new Error('No hay exámenes importados.');
+  if(!(state.config.exams??[]).length)throw new Error('No hay exámenes en el calendario.');
   const label=filter.type==='degree'?state.degrees.find(d=>d.id===filter.id)?.shortName:filter.type==='course'?state.courses.find(c=>c.id===filter.id)?.fullTitle:state.professors.find(p=>p.id===filter.id)?.name;
   const safe=(label??filter.id).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'_').replace(/^_|_$/g,'');
   triggerDownload(new Blob([buildExamsIcsContent(state,filter)],{type:'text/calendar;charset=utf-8;'}),`borrador_examenes_${safe}.ics`);

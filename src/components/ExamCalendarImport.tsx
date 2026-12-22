@@ -199,7 +199,7 @@ export function ExamCalendarImport({ state, onApply, notify }: Props) {
       {exams.length > 0 && (
         <div className="space-y-2 border-t border-slate-100 pt-3">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <h4 className="font-semibold text-slate-900">Exámenes importados ({exams.length})</h4>
+            <h4 className="font-semibold text-slate-900">Exámenes del calendario ({exams.length})</h4>
             <div className="flex flex-wrap items-end gap-2">
               <label className="text-sm font-medium text-slate-700">Titulación
                 <select className="block mt-1 min-h-10 border border-slate-300 rounded-lg px-2 text-sm" value={filterDegree} onChange={(e) => setFilterDegree(e.target.value)}>

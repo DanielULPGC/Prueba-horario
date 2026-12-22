@@ -1375,6 +1375,10 @@ runTest('Calendario de exámenes: fechas, lectura de la tabla por su geometría,
   const again = planExamImport(withExams, degreeId!, parsed, planExams(withExams, degreeId!, parsed), {}, new Set([planned[0].key]));
   assert.equal(again.patch?.exams?.length, 2, 'Una nueva importación sustituye a la anterior');
   assert.equal(planExamImport(st, degreeId!, parsed, planned, {}, new Set(planned.map((p) => p.key))).patch, null, 'Sin filas no hay cambio');
+  // Reimportar el PDF avisa si va a sustituir exámenes creados o editados en la aplicación; si solo hay exámenes del PDF, no.
+  const edited = { ...withExams, config: { ...withExams.config, exams: withExams.config.exams!.map((e, i) => (i ? e : { ...e, source: 'manual' as const })) } };
+  const replaces = (state: AppState) => planExamImport(state, degreeId!, parsed, planExams(state, degreeId!, parsed), {}, new Set()).warnings.some((w) => /sustituirá 1 examen/.test(w));
+  assert.ok(replaces(edited) && !replaces(withExams), 'aviso de sustitución de exámenes propios');
 
   // Validación: se rechazan fechas imposibles, convocatorias desconocidas y horas incoherentes.
   const badExam = (patch: object): AppState => ({ ...withExams, config: { ...withExams.config, exams: [{ ...withExams.config.exams![0], ...patch }] } });
