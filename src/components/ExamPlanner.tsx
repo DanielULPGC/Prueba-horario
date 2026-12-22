@@ -4,6 +4,7 @@ import type { AppState, ExamCallId, ExamEntry, FacultyConfig } from '../types/sc
 import { EXAM_CALLS, EXAM_CALL_LABEL } from '../engine/examCalendar';
 import { hourLabel } from '../engine/examPlan';
 import { examClusters, examIssues, proposeExams, splitByGroup, subjectUnits, blockedDays, type Proposal } from '../engine/examSchedule';
+import { mirrorExam, placeOf, sharedOffers } from '../engine/examShared';
 import { matchRoom } from '../engine/roomMatch';
 
 const card = 'bg-white border border-slate-200 rounded-xl p-5 space-y-3';
@@ -31,7 +32,7 @@ interface Props {
   notify: (message: string) => void;
 }
 
-type Draft = { id?: string; unitKey: string; call: ExamCallId; date: string; start: number; end: number; hasHours: boolean; roomId: string; oral: boolean; split: boolean; follow: boolean };
+type Draft = { id?: string; unitKey: string; call: ExamCallId; date: string; start: number; end: number; hasHours: boolean; roomId: string; oral: boolean; split: boolean; follow: boolean; linked: boolean };
 
 /** Calendario de exámenes dentro de la aplicación: vista semanal, alta y edición, incidencias y propuesta automática. */
 export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
@@ -46,11 +47,13 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
   const [duration, setDuration] = useState(2);
   const [gap, setGap] = useState(1);
   const [oneRoom, setOneRoom] = useState(false);
+  const [separateDegrees, setSeparateDegrees] = useState(false);
   const [proposal, setProposal] = useState<Proposal | null>(null);
   const editorRef = useRef<HTMLFormElement>(null);
 
   const degree = state.degrees.find((d) => d.id === degreeId) ?? state.degrees[0];
   const window = state.config.examCalls?.[call];
+  const offers = useMemo(() => sharedOffers(state), [state]);
   const units = useMemo(() => subjectUnits(state, degreeId), [state, degreeId]);
   const courses = state.courses.filter((c) => c.degreeId === degreeId);
   const shown = exams.filter((e) => e.degreeId === degreeId && e.call === call && (!courseId || e.courseIds.includes(courseId)));
@@ -81,7 +84,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
 
   const openNew = (date: string) => {
     setDraftError('');
-    setDraft({ unitKey: units[0]?.key ?? '', call, date, start: 9, end: 11, hasHours: true, roomId: '', oral: false, split: true, follow: true });
+    setDraft({ unitKey: units[0]?.key ?? '', call, date, start: 9, end: 11, hasHours: true, roomId: '', oral: false, split: true, follow: true, linked: true });
     setTimeout(() => editorRef.current?.querySelector<HTMLElement>('select,input')?.focus(), 0);
   };
   const unitOf = (e: ExamEntry) => units.find((x) => e.subjectIds.some((id) => x.subjectIds.includes(id)));
@@ -89,7 +92,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
     setDraftError('');
     const u = unitOf(e);
     const room = e.roomId ?? matchRoom(state.rooms, e.room)?.id ?? '';
-    setDraft({ id: e.id, unitKey: u?.key ?? '', call: e.call, date: e.date, start: e.startHour ?? 9, end: e.endHour ?? 11, hasHours: e.startHour !== undefined, roomId: room, oral: !!e.oral, split: false, follow: true });
+    setDraft({ id: e.id, unitKey: u?.key ?? '', call: e.call, date: e.date, start: e.startHour ?? 9, end: e.endHour ?? 11, hasHours: e.startHour !== undefined, roomId: room, oral: !!e.oral, split: false, follow: true, linked: true });
     setTimeout(() => editorRef.current?.querySelector<HTMLElement>('select,input')?.focus(), 0);
   };
 
@@ -119,23 +122,38 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
       source: 'manual',
     };
     const siblings = new Set(keepSubjects && draft.follow ? siblingsOf(previous).map((e) => e.id) : []);
-    const others = exams.filter((e) => e.id !== draft.id).map((e) => {
+    const twins = new Set(keepSubjects && previous && draft.linked ? twinsOf([previous, ...exams.filter((e) => siblings.has(e.id))]).map((e) => e.id) : []);
+    const moved = exams.filter((e) => e.id !== draft.id).map((e) => {
       if (!siblings.has(e.id)) return e;
       const { startHour: _start, endHour: _end, hourText: _text, ...rest } = e;
       return { ...rest, call: draft.call, date: draft.date, source: 'manual' as const, ...(draft.hasHours ? { startHour: draft.start, endHour: draft.end } : e.hourText ? { hourText: e.hourText } : {}) };
     });
+    // Los exámenes gemelos salen antes de repartir aulas, para que no ocupen la que van a compartir.
+    const others = moved.filter((e) => !twins.has(e.id));
     const saved = split ? splitByGroup(state, entry, others) : [entry];
-    patchExams([...others, ...saved]);
+    const all = [...others, ...saved];
+    // En las otras titulaciones que comparten la clase, el examen es el mismo: fecha, hora y aula.
+    let linkedCount = 0;
+    for (const e of moved) {
+      if (!twins.has(e.id)) continue;
+      const host = all.find((x) => offers.sameExam({ ...e, call: x.call }, x) && (saved.includes(x) || siblings.has(x.id)));
+      const { startHour: _s, endHour: _e, hourText: _t, room: _r, roomId: _i, oral: _o, ...rest } = e;
+      all.push(host ? { ...rest, call: host.call, ...placeOf(host), source: 'manual' as const } : e);
+      if (host) linkedCount++;
+    }
+    if (!previous && draft.linked) for (const e of saved) { const m = mirrorExam(state, e, all, offers); all.push(...m); linkedCount += m.length; }
+    patchExams(all);
     const noRoom = split ? saved.filter((e) => !e.room).length : 0;
     notify(split ? `${saved.length} exámenes, uno por grupo${noRoom ? `; ${noRoom} sin aula libre` : ''}.` : draft.id ? (siblings.size ? `Examen actualizado en ${siblings.size + 1} grupos.` : 'Examen actualizado.') : 'Examen añadido.');
     if (draft.call !== call) setCall(draft.call);
+    if (linkedCount) notify(`${draft.id ? 'Guardado' : 'Añadido'}, también en ${linkedDegrees.join(' y ')}.`);
     setDraft(null);
   };
   const remove = (id: string) => { patchExams(exams.filter((e) => e.id !== id)); setDraft(null); notify('Examen eliminado.'); };
 
   const propose = () => {
     const hours = starts.split(/[ ,;]+/).map(Number).filter((n) => Number.isInteger(n) && n >= 8 && n <= 20);
-    setProposal(proposeExams(state, { degreeId, call, starts: hours.length ? hours : [9], duration, minGapDays: gap, oneRoom }));
+    setProposal(proposeExams(state, { degreeId, call, starts: hours.length ? hours : [9], duration, minGapDays: gap, oneRoom, separateDegrees }));
   };
   const applyProposal = () => {
     if (!proposal?.entries.length) return;
@@ -161,11 +179,20 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
     const ids = own && unitOf(own)?.key === d.unitKey ? own.subjectIds : units.find((u) => u.key === d.unitKey)?.subjectIds ?? [];
     return examClusters(state.subjects.filter((s) => ids.includes(s.id))).length;
   }
+  /** El mismo examen en las titulaciones que comparten la clase: solo si hoy coincide en convocatoria, fecha y hora. */
+  function twinsOf(list: ExamEntry[]): ExamEntry[] {
+    return exams.filter((x) => list.some((e) => offers.sameExam(e, x) && e.date === x.date && e.startHour === x.startHour));
+  }
   const edited = draft?.id ? exams.find((e) => e.id === draft.id) : undefined;
   const keepsSubject = !!edited && unitOf(edited)?.key === draft?.unitKey;
   const draftGroups = draft ? groupsOf(draft) : 0;
   const draftSiblings = keepsSubject ? siblingsOf(edited).length : 0;
   const draftCourses = keepsSubject ? edited.courseIds : selectedUnit?.courseIds ?? [];
+  const degreeNames = (ids: string[]) => [...new Set(ids)].map((id) => state.degrees.find((d) => d.id === id)?.shortName ?? id);
+  const linkedDegrees = !draft ? [] : edited
+    ? (keepsSubject ? degreeNames(twinsOf([edited, ...(draft.follow ? siblingsOf(edited) : [])]).map((e) => e.degreeId)) : [])
+    : degreeNames(offers.partners(selectedUnit?.subjectIds ?? [], degreeId).filter((s) => !exams.some((e) => e.call === draft.call && e.subjectIds.includes(s.id))).map((s) => s.degreeId));
+  const degreeShares = useMemo(() => offers.partners(state.subjects.filter((s) => s.degreeId === degreeId).map((s) => s.id), degreeId).length > 0, [offers, state.subjects, degreeId]);
   const proposedSubjects = new Set(proposal?.entries.map((e) => `${e.date}|${e.startHour}|${e.subjectName}`)).size;
 
   return (
@@ -293,6 +320,11 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
               <input type="checkbox" checked={draft.follow} onChange={(e) => setDraft({ ...draft, follow: e.target.checked })} /> Cambiar también la fecha, la hora y la convocatoria {draftSiblings === 1 ? 'del otro grupo' : `de los otros ${draftSiblings} grupos`}
             </label>
           )}
+          {linkedDegrees.length > 0 && (
+            <label className="text-sm font-medium text-slate-700 flex items-center gap-2">
+              <input type="checkbox" checked={draft.linked} onChange={(e) => setDraft({ ...draft, linked: e.target.checked })} /> {draft.id ? 'Mantener el mismo examen en' : 'Añadirlo también en'} {linkedDegrees.join(' y ')}, que comparte la clase
+            </label>
+          )}
           {draftCourses.length > 0 && <p className="text-xs text-slate-600">{draftCourses.length === 1 ? 'Grupo' : 'Grupos'}: {courseLabel(draftCourses)}.</p>}
           {draft.id && (() => { const pv = exams.find((e) => e.id === draft.id); return pv && pv.subjectIds.length > (selectedUnit?.subjectIds.length ?? 0) && selectedUnit?.key === draft.unitKey ? <p className="text-xs text-slate-600">Este examen agrupa más asignaturas; se mantienen todas mientras no cambie la asignatura.</p> : null; })()}
           {draftError && <p role="alert" className="text-sm text-red-700">{draftError}</p>}
@@ -339,6 +371,14 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
                 <option value="one">Una por asignatura</option>
               </select>
             </label>
+            {degreeShares && (
+              <label className="min-w-0 max-w-full text-sm font-medium text-slate-700">Clases compartidas con otra titulación
+                <select className={field} value={separateDegrees ? 'own' : 'same'} onChange={(e) => setSeparateDegrees(e.target.value === 'own')}>
+                  <option value="same">El mismo examen</option>
+                  <option value="own">Examen aparte</option>
+                </select>
+              </label>
+            )}
             <button type="button" className={btn} onClick={propose}>Calcular propuesta</button>
           </div>
           <p id="starts-help" className="text-xs text-slate-600">Horas separadas por comas, entre 8 y 20 (por ejemplo, 9, 12, 16).</p>

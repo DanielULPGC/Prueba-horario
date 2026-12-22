@@ -2,6 +2,7 @@ import type {AppState,ExamCallId,ExamEntry,Room,Subject} from '../types/schedule
 import {EXAM_CALL_LABEL} from './examCalendar';
 import {roomKey,matchRoom} from './roomMatch';
 import {teamOf} from './teachingTeam';
+import {placeOf,sharedOffers} from './examShared';
 import {examSubjects,hourLabel,normalizeName} from './examPlan';
 
 /** Mantenimiento del calendario de exámenes dentro de la aplicación: incidencias y propuesta automática de fechas. */
@@ -40,7 +41,7 @@ export function professorIndex(state:AppState){
  };
 }
 
-export type ExamIssue={id:string;severity:'error'|'warning';kind:'course'|'sameDay'|'room'|'professor'|'window'|'weekend'|'duplicate'|'stale';message:string;examIds:string[]};
+export type ExamIssue={id:string;severity:'error'|'warning';kind:'course'|'sameDay'|'room'|'professor'|'window'|'weekend'|'duplicate'|'shared'|'stale';message:string;examIds:string[]};
 const when=(e:ExamEntry)=>`${e.date.slice(8,10)}/${e.date.slice(5,7)}/${e.date.slice(0,4)} (${hourLabel(e)})`;
 
 /** Incidencias del calendario de exámenes. Las optativas y menciones comparten fecha y aula entre sí a propósito, y no se comparan entre ellas. */
@@ -57,6 +58,8 @@ export function examIssues(state:AppState):ExamIssue[]{
  const byExam=new Map<string,string[]>();
  for(const e of exams)(byExam.get(examOf(e))??byExam.set(examOf(e),[]).get(examOf(e))!).push(e.id);
  const same=(e:ExamEntry)=>byExam.get(examOf(e))!,first=(e:ExamEntry)=>same(e)[0]===e.id;
+ const offers=sharedOffers(state);
+ const degreeName=(id:string)=>state.degrees.find(d=>d.id===id)?.shortName??id;
  const seen=new Set<string>();
  const add=(i:Omit<ExamIssue,'id'>)=>{const id=`${i.kind}|${[...i.examIds].sort().join('+')}`;if(seen.has(id))return;seen.add(id);out.push({...i,id});};
  for(const e of exams){
@@ -64,6 +67,20 @@ export function examIssues(state:AppState):ExamIssue[]{
   if(first(e)&&w&&(e.date<w.from||e.date>w.to))add({severity:'warning',kind:'window',message:`${e.subjectName}: ${when(e)} cae fuera de las fechas de la ${EXAM_CALL_LABEL[e.call].toLowerCase()} (${w.from.split('-').reverse().join('/')} a ${w.to.split('-').reverse().join('/')}).`,examIds:same(e)});
   if(first(e)&&isWeekend(e.date))add({severity:'warning',kind:'weekend',message:`${e.subjectName}: ${when(e)} es fin de semana.`,examIds:same(e)});
   if(e.subjectIds.some(id=>!state.subjects.some(s=>s.id===id)))add({severity:'warning',kind:'stale',message:`${e.subjectName}: la asignatura ya no existe en la aplicación.`,examIds:[e.id]});
+ }
+ // Una clase compartida entre titulaciones debería tener un solo examen. Si las dos fechas vienen de los PDF, la Facultad ya decidió separarlas y no se avisa.
+ const fromPdf=(e:ExamEntry)=>e.source===undefined||e.source==='pdf';
+ const roomKeys=(e:ExamEntry)=>(e.room??'').split(/[,;]/).map(roomKey).filter(Boolean);
+ const byOffer=new Map<string,ExamEntry[]>();
+ for(const e of exams)for(const k of offers.keys(e.subjectIds)){const id=`${e.call}|${k}`;(byOffer.get(id)??byOffer.set(id,[]).get(id)!).push(e);}
+ for(const [,list] of byOffer){
+  const a=list[0];
+  for(const b of list){
+   if(b.degreeId===a.degreeId||(fromPdf(a)&&fromPdf(b)))continue;
+   const time=a.date!==b.date||(a.startHour!==undefined&&b.startHour!==undefined&&(a.startHour!==b.startHour||a.endHour!==b.endHour));
+   const ra=roomKeys(a),rb=roomKeys(b),room=ra.length>0&&rb.length>0&&!ra.some(r=>rb.includes(r));
+   if(time||room)add({severity:'warning',kind:'shared',message:`${a.subjectName}: ${degreeName(a.degreeId)} y ${degreeName(b.degreeId)} comparten la clase, pero el examen no coincide (${when(a)}${a.room?`, ${a.room}`:''}; ${when(b)}${b.room?`, ${b.room}`:''}).`,examIds:[a.id,b.id]});
+  }
  }
  for(const [,day] of byDate){
   for(let i=0;i<day.length;i++)for(let j=i+1;j<day.length;j++){
@@ -76,12 +93,12 @@ export function examIssues(state:AppState):ExamIssue[]{
     if(overlaps(a,b))add({severity:'error',kind:'course',message:`${names}: «${a.subjectName}» y «${b.subjectName}» coinciden el ${when(a)}.`,examIds:[a.id,b.id]});
     else add({severity:'warning',kind:'sameDay',message:`${names}: «${a.subjectName}» y «${b.subjectName}» el mismo día (${a.date.slice(8,10)}/${a.date.slice(5,7)}).`,examIds:[a.id,b.id]});
    }
-   if(!bothElective&&overlaps(a,b)&&roomKey(a.room)&&roomKey(a.room)===roomKey(b.room)&&a.subjectName!==b.subjectName)
+   if(!bothElective&&overlaps(a,b)&&roomKey(a.room)&&roomKey(a.room)===roomKey(b.room)&&a.subjectName!==b.subjectName&&!offers.sameExam(a,b))
     add({severity:'warning',kind:'room',message:`Aula ${a.room}: «${a.subjectName}» y «${b.subjectName}» coinciden el ${when(a)}.`,examIds:[a.id,b.id]});
    if(overlaps(a,b)){
     const pa=profsOf(a),pb=profsOf(b);
     const both=[...pa].filter(p=>pb.has(p));
-    if(both.length&&!(a.subjectName===b.subjectName))add({severity:'warning',kind:'professor',message:`${both.map(id=>state.professors.find(p=>p.id===id)?.name??id).slice(0,3).join(', ')}: dos exámenes a la vez el ${when(a)} («${a.subjectName}» y «${b.subjectName}»).`,examIds:[a.id,b.id]});
+    if(both.length&&a.subjectName!==b.subjectName&&!offers.sameExam(a,b))add({severity:'warning',kind:'professor',message:`${both.map(id=>state.professors.find(p=>p.id===id)?.name??id).slice(0,3).join(', ')}: dos exámenes a la vez el ${when(a)} («${a.subjectName}» y «${b.subjectName}»).`,examIds:[a.id,b.id]});
    }
   }
  }
@@ -154,7 +171,7 @@ export function splitByGroup(state:AppState,entry:ExamEntry,others:ExamEntry[]):
  });
 }
 
-export type ProposalOptions={degreeId:string;call:ExamCallId;subjectIds?:string[];starts:number[];duration:number;minGapDays:number;from?:string;to?:string;/** Un aula para toda la asignatura, en lugar de una por grupo. */oneRoom?:boolean};
+export type ProposalOptions={degreeId:string;call:ExamCallId;subjectIds?:string[];starts:number[];duration:number;minGapDays:number;from?:string;to?:string;/** Un aula para toda la asignatura, en lugar de una por grupo. */oneRoom?:boolean;/** Examen propio para cada titulación aunque compartan la clase. */separateDegrees?:boolean};
 export type Proposal={entries:ExamEntry[];unplaced:{name:string;reason:string}[];notes:string[]};
 const hash=(s:string)=>{let h=5381;for(let i=0;i<s.length;i++)h=((h<<5)+h+s.charCodeAt(i))>>>0;return h.toString(36);};
 
@@ -191,33 +208,69 @@ export function proposeExams(state:AppState,o:ProposalOptions):Proposal{
  const profsOf=professorIndex(state);
  const usual=usualRooms(state),usedIds=new Set((state.config.exams??[]).map(e=>e.id));
  const keyOf=new Map(state.subjects.filter(s=>s.degreeId===o.degreeId).map(s=>[s.id,unitKey(state,s)]));
- const profBusy=(subs:Subject[],date:string,start:number,end:number)=>{
-  const mine=new Set(subs.flatMap(s=>teamOf(s)));
-  if(!mine.size)return false;
-  return placed.some(e=>e.date===date&&e.startHour!==undefined&&e.endHour!==undefined&&e.startHour<end&&start<e.endHour&&[...profsOf(e)].some(p=>mine.has(p)));
- };
  const used=new Map<string,string[]>(); // curso → fechas con examen obligatorio
- for(const e of existing)if(!electiveExam(state,e))for(const c of e.courseIds)(used.get(c)??used.set(c,[]).get(c)!).push(e.date);
+ // Un examen de Primaria o Infantil ocupa también el día del Doble Grado que comparte esa clase, y al revés.
+ const offers=sharedOffers(state);
+ const affected=(e:ExamEntry)=>[...new Set([...e.courseIds,...offers.affected(examSubjects(state,e))])];
+ // Docentes, cursos y tipo de cada examen colocado, contando los de otras titulaciones que comparten la clase.
+ const facts=new Map<string,{profs:Set<string>;courses:Set<string>;elective:boolean}>();
+ const factsOf=(e:ExamEntry)=>{
+  let f=facts.get(e.id);
+  if(!f){f={profs:new Set([...profsOf(e),...offers.partners(e.subjectIds,e.degreeId).flatMap(s=>teamOf(s))]),courses:new Set(affected(e)),elective:electiveExam(state,e)};facts.set(e.id,f);}
+  return f;
+ };
+ /** ¿Hay a esa hora otro examen del mismo docente o del mismo curso? Las optativas pueden coincidir entre sí. */
+ const clashes=(subs:Subject[],courses:string[],elective:boolean,date:string,start:number,end:number,ignore?:string)=>{
+  const mine=[...subs,...offers.partners(subs.map(s=>s.id),o.degreeId)].flatMap(s=>teamOf(s));
+  return placed.some(e=>{
+   if(e.date!==date||e.startHour===undefined||e.endHour===undefined||e.startHour>=end||start>=e.endHour||(ignore&&normalizeName(e.subjectName)===ignore))return false;
+   const f=factsOf(e);
+   return mine.some(p=>f.profs.has(p))||(!(elective&&f.elective)&&courses.some(c=>f.courses.has(c)));
+  });
+ };
+ let followed=0;
+ for(const e of existing)if(!electiveExam(state,e))for(const c of affected(e))(used.get(c)??used.set(c,[]).get(c)!).push(e.date);
  const out:ExamEntry[]=[],unplaced:Proposal['unplaced']=[];
  const gapOk=(courses:string[],date:string,gap:number)=>courses.every(c=>(used.get(c)??[]).every(d=>Math.abs(dayMs(d)-dayMs(date))/DAY>gap));
  for(const u of list){
   let slot:{date:string;start:number;end:number;rooms:Room[];relaxed:number}|null=null;
-  const clusters:ExamCluster[]=o.oneRoom?[{subjects:u.subs,courseIds:u.courseIds}]:examClusters(u.subs);
+  const subjectName=u.subs[0].name.replace(/^\d[ºo°]?[A-Za-z]?\s+/,'');
+  const put=(c:ExamCluster,place:Partial<ExamEntry>&{date:string})=>{
+   const codes=groupCodes(state,c.courseIds);
+   const entry:ExamEntry={id:uniqueId(`ex-auto-${hash(`${o.degreeId}|${o.call}|${u.key}|${c.courseIds.join('+')}`)}`,usedIds),degreeId:o.degreeId,call:o.call,...place,subjectName,
+    subjectIds:c.subjects.map(s=>s.id),courseIds:c.courseIds,...(codes.length?{groups:codes}:{}),source:'auto'};
+   out.push(entry);placed.push(entry);
+   if(!u.elective)for(const id of affected(entry))(used.get(id)??used.set(id,[]).get(id)!).push(entry.date);
+   return entry;
+  };
+  // Si otra titulación ya tiene el examen de esa misma clase, es el mismo: se copian fecha, hora y aula.
+  const rest:Subject[]=[];let copied:ExamEntry|undefined;
+  for(const c of examClusters(u.subs)){
+   const ids=new Set(offers.partners(c.subjects.map(s=>s.id),o.degreeId).map(s=>s.id));
+   const twin=ids.size&&!o.separateDegrees?existing.find(e=>e.subjectIds.some(id=>ids.has(id))):undefined;
+   if(twin){copied=put(c,placeOf(twin));followed++;}else rest.push(...c.subjects);
+  }
+  if(!rest.length)continue;
+  const clusters:ExamCluster[]=o.oneRoom?[{subjects:rest,courseIds:[...new Set(rest.map(s=>s.courseId))]}]:examClusters(rest);
+  const courses=offers.affected(rest);
   const wanted=clusters.map(usual);
   const roomsAt=(date:string,start:number,end:number)=>{const r=assignRooms(rooms,busyRooms(placed,date,start,end),wanted);return r.every(x=>x!==null)?r as Room[]:null;};
   // Si otro grupo de la asignatura ya tiene examen en esta convocatoria, los que faltan van el mismo día y a la misma hora.
-  const sibling=existing.find(e=>e.degreeId===o.degreeId&&e.startHour!==undefined&&e.endHour!==undefined&&e.subjectIds.some(id=>keyOf.get(id)===u.key));
-  if(sibling){const r=roomsAt(sibling.date,sibling.startHour!,sibling.endHour!);if(r)slot={date:sibling.date,start:sibling.startHour!,end:sibling.endHour!,rooms:r,relaxed:0};}
-  // Las optativas y menciones solo evitan coincidir con un obligatorio de su curso; las obligatorias dejan huecos que se relajan si no caben.
-  const gaps=u.elective?[0]:Array.from({length:o.minGapDays+1},(_,i)=>o.minGapDays-i);
+  const sibling=copied?.startHour!==undefined?copied:existing.find(e=>e.degreeId===o.degreeId&&e.startHour!==undefined&&e.endHour!==undefined&&e.subjectIds.some(id=>keyOf.get(id)===u.key));
+  if(sibling&&!clashes(rest,courses,u.elective,sibling.date,sibling.startHour!,sibling.endHour!,normalizeName(sibling.subjectName))){const r=roomsAt(sibling.date,sibling.startHour!,sibling.endHour!);if(r)slot={date:sibling.date,start:sibling.startHour!,end:sibling.endHour!,rooms:r,relaxed:0};}
+  // Las optativas y menciones solo evitan coincidir con un obligatorio de su curso; las obligatorias dejan huecos que se relajan si no caben (−1: el mismo día, a otra hora).
+  const gaps=u.elective?[0]:Array.from({length:o.minGapDays+2},(_,i)=>o.minGapDays-i);
   if(!slot)for(const gap of gaps){
    let best:{date:string;start:number;rooms:Room[];load:number}|null=null;
    for(const date of days){
-    if(!gapOk(u.courseIds,date,gap))continue;
-    const load=new Set(placed.filter(e=>e.date===date).map(e=>`${e.degreeId}|${e.subjectName}`)).size;
+    if(!gapOk(courses,date,gap))continue;
+    const today=placed.filter(e=>e.date===date);
+    // Dos exámenes del mismo curso en un día, solo si no queda otro (las optativas pueden coincidir entre sí).
+    const crowded=today.some(e=>{const f=factsOf(e);return !(u.elective&&f.elective)&&courses.some(c=>f.courses.has(c));});
+    const load=new Set(today.map(e=>`${e.degreeId}|${e.subjectName}`)).size+(crowded?1000:0);
     for(const start of o.starts){
      const end=start+o.duration;
-     if(profBusy(u.subs,date,start,end))continue;
+     if(clashes(rest,courses,u.elective,date,start,end))continue;
      const free=roomsAt(date,start,end);
      if(!free)continue;
      // Se elige el día menos cargado que cumple el hueco (a igualdad, el primero), para repartir los exámenes por toda la convocatoria.
@@ -229,17 +282,11 @@ export function proposeExams(state:AppState,o:ProposalOptions):Proposal{
    if(slot)break;
   }
   if(!slot){unplaced.push({name:u.subs[0].name,reason:clusters.length>1?`No hay un día con ${clusters.length} aulas libres a la vez en la convocatoria.`:'No hay un día con aula libre en la convocatoria.'});continue;}
-  const s0=u.subs[0];
-  const subjectName=s0.name.replace(/^\d[ºo°]?[A-Za-z]?\s+/,'');
-  clusters.forEach((c,i)=>{
-   const codes=groupCodes(state,c.courseIds),room=slot!.rooms[i];
-   const entry:ExamEntry={id:uniqueId(`ex-auto-${hash(`${o.degreeId}|${o.call}|${u.key}|${c.courseIds.join('+')}`)}`,usedIds),degreeId:o.degreeId,call:o.call,date:slot!.date,subjectName,
-    subjectIds:c.subjects.map(s=>s.id),courseIds:c.courseIds,...(codes.length?{groups:codes}:{}),startHour:slot!.start,endHour:slot!.end,room:room.name,roomId:room.id,source:'auto'};
-   out.push(entry);placed.push(entry);
-  });
-  if(!u.elective)for(const c of u.courseIds)(used.get(c)??used.set(c,[]).get(c)!).push(slot.date);
-  if(slot.relaxed>0)notes.push(`«${subjectName}»: no cabía con ${o.minGapDays} día${o.minGapDays===1?'':'s'} libre${o.minGapDays===1?'':'s'} entre exámenes del curso; queda con menos.`);
+  clusters.forEach((c,i)=>{const room=slot!.rooms[i];put(c,{date:slot!.date,startHour:slot!.start,endHour:slot!.end,room:room.name,roomId:room.id});});
+  if(slot.relaxed>o.minGapDays)notes.push(`«${subjectName}»: no cabía en un día distinto; algún curso tiene otro examen ese mismo día, a otra hora.`);
+  else if(slot.relaxed>0)notes.push(`«${subjectName}»: no cabía con ${o.minGapDays} día${o.minGapDays===1?'':'s'} libre${o.minGapDays===1?'':'s'} entre exámenes del curso; queda con menos.`);
  }
+ if(followed)notes.push(followed===1?'1 examen es el mismo que ya tiene otra titulación con la que comparte la clase: se ha puesto en su fecha, hora y aula.':`${followed} exámenes son los mismos que ya tiene otra titulación con la que comparten la clase: se han puesto en su fecha, hora y aula.`);
  if(unplaced.length)notes.push(`${unplaced.length} asignatura${unplaced.length===1?'':'s'} sin colocar.`);
  notes.push('Se usa el aula en la que cada grupo da clase, si está libre. La aplicación no conoce el aforo ni las matrículas: compruebe las aulas.');
  return {entries:out,unplaced,notes};

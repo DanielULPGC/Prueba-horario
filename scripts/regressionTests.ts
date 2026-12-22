@@ -31,6 +31,7 @@ import { peopleOfCell } from '../src/engine/equipoDocenteWord';
 import { parseDate, parseExamLayout, parseHours, parseWindow } from '../src/engine/examCalendar';
 import { guessDegreeId, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
 import { examClusters, examIssues, proposeExams, splitByGroup, subjectUnits } from '../src/engine/examSchedule';
+import { mirrorExam, sharedOffers } from '../src/engine/examShared';
 import { matchRoom } from '../src/engine/roomMatch';
 import { buildExamDocument } from '../src/engine/examDocument';
 import { daysToRemind, noteBackup, noteChange, parseBackupLog, snooze } from '../src/engine/backupReminder';
@@ -1602,6 +1603,45 @@ runTest('Exámenes por grupo: un aula para cada uno, la habitual si está libre,
   const li = examIssues(late);
   assert.deepEqual(li.map((i) => [i.kind, i.examIds.length]).sort(), [['weekend', 4], ['window', 4]]);
   return `${p.entries.length} exámenes de ${one.entries.length} asignaturas`;
+});
+
+runTest('Exámenes de clases compartidas entre titulaciones: mismo día, hora y aula, en cualquier orden', () => {
+  const seed = createSeedState();
+  const windows = { ord1: { from: '2027-01-11', to: '2027-02-05' }, ord2: { from: '2027-05-24', to: '2027-06-18' } };
+  const base: AppState = { ...seed, config: { ...seed.config, exams: [], examCalls: windows } };
+  const o = sharedOffers(base);
+  const run = (order: string[], separateDegrees = false) => order.reduce((st, degreeId) => (['ord1', 'ord2'] as const).reduce((s, call) => {
+    const p = proposeExams(s, { degreeId, call, starts: [9, 12], duration: 2, minGapDays: 1, separateDegrees });
+    assert.equal(p.unplaced.length, 0, `${degreeId} ${call}`);
+    return { ...s, config: { ...s.config, exams: [...s.config.exams!, ...p.entries] } };
+  }, st), base);
+  const order = ['deg-edpri', 'deg-edinf', 'deg-doble'];
+  const pairs = (s: AppState) => s.config.exams!.filter((e) => e.degreeId === 'deg-doble').flatMap((d) => s.config.exams!.filter((e) => o.sameExam(d, e)).map((e) => [d, e] as const));
+  let n = 0;
+  for (const list of [order, [...order].reverse()]) {
+    const s = run(list);
+    const all = pairs(s);
+    n = all.length;
+    assert.ok(n > 60 && all.every(([a, b]) => a.date === b.date && a.startHour === b.startHour && a.endHour === b.endHour && a.roomId === b.roomId), `coinciden (${list[0]} primero)`);
+    // El Doble Grado cursa asignaturas de las dos titulaciones: no puede tener dos exámenes a la vez ni el mismo día.
+    assert.deepEqual(examIssues(s).map((i) => i.kind), []);
+    assert.ok(validateState(s).valid);
+    const ids = s.config.exams!.flatMap((e) => e.subjectIds.map((id) => `${e.call}|${id}`));
+    assert.equal(new Set(ids).size, ids.length, 'ninguna asignatura repetida');
+  }
+  // Se puede pedir un examen aparte; entonces se avisa de que no coinciden, salvo que las dos fechas vengan de los PDF.
+  const apart = run(order, true);
+  assert.ok(pairs(apart).some(([a, b]) => a.date !== b.date || a.startHour !== b.startHour));
+  assert.ok(examIssues(apart).some((i) => i.kind === 'shared'));
+  const official = { ...apart, config: { ...apart.config, exams: apart.config.exams!.map((e) => ({ ...e, source: 'pdf' as const })) } };
+  assert.ok(!examIssues(official).some((i) => i.kind === 'shared'));
+  // Alta manual: se añade también en la otra titulación, una sola vez y con identificador propio.
+  const host = run(['deg-edpri']).config.exams!.find((e) => o.partners(e.subjectIds, e.degreeId).length === 1)!;
+  const [twin] = mirrorExam(base, host, [host]);
+  assert.deepEqual([twin.degreeId, twin.date, twin.startHour, twin.roomId, twin.subjectName], ['deg-doble', host.date, host.startHour, host.roomId, host.subjectName]);
+  assert.equal(mirrorExam(base, host, [host, twin]).length, 0);
+  assert.notEqual(mirrorExam(base, host, [host, { ...twin, call: 'extra' }])[0].id, twin.id);
+  return `${n} exámenes comunes`;
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
