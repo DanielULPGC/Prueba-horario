@@ -1644,6 +1644,20 @@ runTest('Exámenes de clases compartidas entre titulaciones: mismo día, hora y 
   return `${n} exámenes comunes`;
 });
 
+runTest('Sin peticiones a terceros: tipografía propia, íntegra y con su licencia', () => {
+  const dir = 'public/vendor/plus-jakarta-sans';
+  const sums = readFileSync(`${dir}/SHA256SUMS`, 'utf8').trim().split('\n').map((l) => l.split(/\s+/));
+  assert.equal(sums.length, 2);
+  for (const [sum, file] of sums) assert.equal(createHash('sha256').update(readFileSync(`${dir}/${file}`)).digest('hex'), sum, file);
+  assert.match(readFileSync(`${dir}/LICENSE`, 'utf8'), /SIL Open Font License/i);
+  const html = readFileSync('index.html', 'utf8');
+  assert.doesNotMatch(html, /<(?:link|script|img|iframe)[^>]+https?:/i, 'index.html no carga nada externo');
+  const css = readFileSync('src/index.css', 'utf8');
+  assert.doesNotMatch(css, /https?:/, 'la hoja de estilos no carga nada externo');
+  for (const [, file] of sums) assert.ok(css.includes(file), `${file} se usa`);
+  return `${sums.length} ficheros de tipografía`;
+});
+
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');
 let failed = 0;
 for (const r of results) {

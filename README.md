@@ -28,7 +28,7 @@ En **Calendario** se indican el inicio y el fin de cada semestre y los festivos.
 
 El inicio indica la semana lectiva en curso y el próximo día sin clase; las semanas muestran sus fechas en Incidencias, Reservas e Indicadores. En el móvil, el Cuadrante enseña un día cada vez.
 
-La página carga tipografías desde Google Fonts.
+La tipografía (Plus Jakarta Sans, licencia OFL) está en `public/vendor/plus-jakarta-sans`: la página no pide nada a servidores de terceros.
 
 ## Desarrollo
 
