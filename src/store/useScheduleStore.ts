@@ -1,3 +1,4 @@
+import {keepReferences} from '../engine/references';
 import { reconcileSessions, teamOf, withoutAllProfessors } from '../engine/teachingTeam';
 import {applyGenericImportIfCurrent} from '../engine/importAdmission';
 import type {ParsedImportPreview} from '../utils/excelCsv';
@@ -257,7 +258,7 @@ export function useScheduleStore() {
   },[initial,scenarioLoad]);
 
   const commit = useCallback((updater: (prev: AppState) => AppState) => {
-    setHistory(h=>{const next=updater(h.state);return next===h.state?h:{state:next,past:[...h.past.slice(-(MAX_HISTORY-1)),h.state],future:[]};});
+    setHistory(h=>{const next=keepReferences(h.state,updater(h.state));return next===h.state?h:{state:next,past:[...h.past.slice(-(MAX_HISTORY-1)),h.state],future:[]};});
   }, []);
   const undo=useCallback(()=>setHistory(h=>h.past.length?{state:h.past[h.past.length-1],past:h.past.slice(0,-1),future:[h.state,...h.future.slice(0,MAX_HISTORY-1)]}:h),[]);
   const redo=useCallback(()=>setHistory(h=>h.future.length?{state:h.future[0],past:[...h.past.slice(-(MAX_HISTORY-1)),h.state],future:h.future.slice(1)}:h),[]);

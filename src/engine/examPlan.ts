@@ -158,4 +158,6 @@ export function examInvolvesProfessor(state:AppState,e:ExamEntry,professorId:str
  return examSubjects(state,e).some(s=>s.professorId===professorId||teamOf(s).includes(professorId)||state.sessions.some(x=>x.subjectId===s.id&&x.professorId===professorId));
 }
 
-export const hourLabel=(e:Pick<ExamEntry,'startHour'|'endHour'|'hourText'>)=>e.startHour!==undefined&&e.endHour!==undefined?`${e.startHour}:00 a ${e.endHour}:00`:(e.hourText&&e.hourText!=='*'?e.hourText:'hora por confirmar');
+/** 9 → «9:00»; 9.5 → «9:30». */
+export const clock=(h:number)=>`${Math.floor(h)}:${String(Math.round((h%1)*60)).padStart(2,'0')}`;
+export const hourLabel=(e:Pick<ExamEntry,'startHour'|'endHour'|'hourText'>)=>e.startHour!==undefined&&e.endHour!==undefined?`${clock(e.startHour)} a ${clock(e.endHour)}`:(e.hourText&&e.hourText!=='*'?e.hourText:'hora por confirmar');

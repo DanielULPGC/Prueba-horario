@@ -2,7 +2,7 @@ import { useMemo, useRef, useState } from 'react';
 import { AlertTriangle, ChevronLeft, ChevronRight, Plus, Trash2, Wand2 } from 'lucide-react';
 import type { AppState, ExamCallId, ExamEntry, FacultyConfig } from '../types/schedule';
 import { EXAM_CALLS, EXAM_CALL_LABEL } from '../engine/examCalendar';
-import { hourLabel } from '../engine/examPlan';
+import { clock, hourLabel } from '../engine/examPlan';
 import { examClusters, examIssues, proposeExams, splitByGroup, subjectUnits, blockedDays, type Proposal } from '../engine/examSchedule';
 import { mirrorExam, placeOf, sharedOffers } from '../engine/examShared';
 import { matchRoom } from '../engine/roomMatch';
@@ -24,7 +24,11 @@ const addDays = (iso: string, n: number) => {
   d.setUTCDate(d.getUTCDate() + n);
   return d.toISOString().slice(0, 10);
 };
-const HOURS = Array.from({ length: 15 }, (_, i) => i + 8); // 8 a 22
+const HOURS = Array.from({ length: 29 }, (_, i) => 8 + i / 2); // de 8:00 a 22:00, cada media hora
+/** Las horas del desplegable más la del examen, si es otra (p. ej. 9:15 en un PDF). */
+const hoursWith = (list: number[], h: number) => (list.includes(h) ? list : [...list, h].sort((a, b) => a - b));
+/** Aula del PDF que no es una sola aula de la aplicación («1.1, 1.2»): se conserva mientras no se elija otra. */
+const KEEP_ROOM = 'keep';
 
 interface Props {
   state: AppState;
@@ -91,7 +95,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
   const openEdit = (e: ExamEntry) => {
     setDraftError('');
     const u = unitOf(e);
-    const room = e.roomId ?? matchRoom(state.rooms, e.room)?.id ?? '';
+    const room = e.roomId ?? matchRoom(state.rooms, e.room)?.id ?? (e.room ? KEEP_ROOM : '');
     setDraft({ id: e.id, unitKey: u?.key ?? '', call: e.call, date: e.date, start: e.startHour ?? 9, end: e.endHour ?? 11, hasHours: e.startHour !== undefined, roomId: room, oral: !!e.oral, split: false, follow: true, linked: true });
     setTimeout(() => editorRef.current?.querySelector<HTMLElement>('select,input')?.focus(), 0);
   };
@@ -116,7 +120,7 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
         : { subjectName: u.label.replace(/^\d+º · /, ''), subjectIds: u.subjectIds, courseIds: u.courseIds }),
       ...(keepSubjects && previous?.groups ? { groups: previous.groups } : {}),
       ...(draft.hasHours ? { startHour: draft.start, endHour: draft.end } : previous?.hourText ? { hourText: previous.hourText } : {}),
-      ...(room ? { room: room.name, roomId: room.id } : {}),
+      ...(room ? { room: room.name, roomId: room.id } : !split && draft.roomId === KEEP_ROOM && previous?.room ? { room: previous.room } : {}),
       ...(draft.oral ? { oral: true } : {}),
       ...(previous?.section ? { section: previous.section } : {}),
       source: 'manual',
@@ -292,17 +296,18 @@ export function ExamPlanner({ state, onUpdateConfig, notify }: Props) {
             </label>
             <label className="text-sm font-medium text-slate-700">Inicio
               <select className={field} disabled={!draft.hasHours} value={draft.start} onChange={(e) => setDraft({ ...draft, start: Number(e.target.value) })}>
-                {HOURS.slice(0, -1).map((h) => <option key={h} value={h}>{h}:00</option>)}
+                {hoursWith(HOURS.slice(0, -1), draft.start).map((h) => <option key={h} value={h}>{clock(h)}</option>)}
               </select>
             </label>
             <label className="text-sm font-medium text-slate-700">Fin
               <select className={field} disabled={!draft.hasHours} value={draft.end} onChange={(e) => setDraft({ ...draft, end: Number(e.target.value) })}>
-                {HOURS.slice(1).map((h) => <option key={h} value={h}>{h}:00</option>)}
+                {hoursWith(HOURS.slice(1), draft.end).map((h) => <option key={h} value={h}>{clock(h)}</option>)}
               </select>
             </label>
             <label className="min-w-0 max-w-full text-sm font-medium text-slate-700">Aula
               <select className={`${field} sm:max-w-xs`} disabled={draft.split && draftGroups > 1} value={draft.split && draftGroups > 1 ? '' : draft.roomId} onChange={(e) => setDraft({ ...draft, roomId: e.target.value })}>
                 <option value="">{draft.split && draftGroups > 1 ? 'Una por grupo' : 'Sin aula'}</option>
+                {edited?.room && !edited.roomId && !matchRoom(state.rooms, edited.room) && <option value={KEEP_ROOM}>{edited.room} (del PDF)</option>}
                 {state.rooms.map((r) => <option key={r.id} value={r.id}>{r.name}</option>)}
               </select>
             </label>

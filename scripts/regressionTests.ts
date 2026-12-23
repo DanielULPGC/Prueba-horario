@@ -29,10 +29,11 @@ import { AppState, Professor, ScheduledSession, Subject } from '../src/types/sch
 import { zipSync, strToU8 } from 'fflate';
 import { peopleOfCell } from '../src/engine/equipoDocenteWord';
 import { parseDate, parseExamLayout, parseHours, parseWindow } from '../src/engine/examCalendar';
-import { guessDegreeId, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
+import { guessDegreeId, hourLabel, matchExam, normalizeName, planExamImport, planExams } from '../src/engine/examPlan';
 import { examClusters, examIssues, proposeExams, splitByGroup, subjectUnits } from '../src/engine/examSchedule';
 import { mirrorExam, sharedOffers } from '../src/engine/examShared';
 import { HELP, helpText, searchHelp } from '../src/data/helpContent';
+import { deletionSummary, keepReferences } from '../src/engine/references';
 import { matchRoom } from '../src/engine/roomMatch';
 import { buildExamDocument } from '../src/engine/examDocument';
 import { daysToRemind, noteBackup, noteChange, parseBackupLog, snooze } from '../src/engine/backupReminder';
@@ -1596,6 +1597,11 @@ runTest('Exámenes por grupo: un aula para cada uno, la habitual si está libre,
   assert.equal(new Set(split.map((e) => e.id)).size, 4);
   const full = base.rooms.map((r, i) => ({ ...blocker, id: `ex-b${i}`, room: r.name, roomId: r.id }));
   assert.ok(splitByGroup(base, joint, full).every((e) => !e.room && !e.roomId));
+  // Un examen del PDF con varias aulas las ocupa todas.
+  const several = { ...blocker, room: '1.1, 1.2', roomId: undefined };
+  assert.ok(!splitByGroup(base, joint, [several]).some((e) => ['room-11', 'room-12'].includes(e.roomId!)));
+  assert.ok(examIssues({ ...base, config: { ...base.config, exams: [several, { ...mine[1], date: several.date, startHour: several.startHour, endHour: several.endHour, room: 'AULA 1.2', subjectName: 'Otra' }].map(({ roomId: _r, ...e }) => ({ ...e, subjectName: e.id === 'ex-otro' ? 'Una' : e.subjectName })) } }).some((i) => i.kind === 'room'));
+  assert.equal(hourLabel({ startHour: 9.5, endHour: 11 }), '9:30 a 11:00');
   // En el documento los grupos comparten fila; un aviso de fecha no se repite por grupo.
   const doc = buildExamDocument(applied, { degreeId: 'deg-edpri', call: 'ord1' });
   const row = doc.calls[0].years[0].rows.find((r) => r.date === mine[0].date.split('-').reverse().join('/'))!;
@@ -1671,6 +1677,57 @@ runTest('Ayuda: los rótulos citados existen en la aplicación y el buscador ign
   assert.equal(searchHelp('  ').length, HELP.length);
   assert.equal(searchHelp('zzzz').length, 0);
   return `${HELP.length} apartados, ${quoted.length} rótulos`;
+});
+
+runTest('Borrar una titulación, un curso, una asignatura, un aula o una franja deja siempre un estado que se puede guardar', () => {
+  const seed = createSeedState();
+  const first = proposeExams({ ...seed, config: { ...seed.config, exams: [], examCalls: { ord1: { from: '2027-01-11', to: '2027-02-05' } } } }, { degreeId: 'deg-edsoc', call: 'ord1', starts: [9], duration: 2, minGapDays: 1 }).entries;
+  const subjectId = first[0].subjectIds[0];
+  const other = seed.subjects.find((s) => s.degreeId === 'deg-edpri')!;
+  const slot = seed.config.timeSlots[0].id;
+  const base = { ...seed, config: { ...seed.config, exams: first, subjectDateChanges: [
+    { id: 'c1', subjectId, date: '2026-10-05', kind: 'cancelled', slotId: slot }, { id: 'c2', subjectId: other.id, date: '2026-10-05', kind: 'cancelled' },
+  ] } } as AppState;
+  assert.ok(validateState(base).valid);
+  const without = (test: (s: { degreeId: string; courseId?: string; id: string }) => boolean) => ({
+    subjects: base.subjects.filter((s) => !test(s)), sessions: base.sessions.filter((x) => !test(base.subjects.find((s) => s.id === x.subjectId)!)),
+  });
+  // Titulación: sin la limpieza el estado no era válido y la aplicación dejaba de guardar.
+  const raw = { ...base, degrees: base.degrees.filter((d) => d.id !== 'deg-edsoc'), courses: base.courses.filter((c) => c.degreeId !== 'deg-edsoc'), ...without((s) => s.degreeId === 'deg-edsoc') };
+  assert.ok(!validateState(raw).valid);
+  const degree = keepReferences(base, raw);
+  assert.ok(validateState(degree).valid);
+  assert.deepEqual([degree.config.exams!.length, degree.config.subjectDateChanges!.map((c) => c.id)], [0, ['c2']]);
+  // Asignatura: desaparecen su examen y su cambio puntual, y nada más.
+  const subject = keepReferences(base, { ...base, ...without((s) => s.id === subjectId) });
+  assert.ok(validateState(subject).valid);
+  assert.equal(subject.config.exams!.length, first.length - 1);
+  assert.ok(!examIssues(subject).some((i) => i.kind === 'stale'));
+  // Un examen de varias asignaturas conserva las que quedan.
+  const joint = { ...first[0], subjectIds: [subjectId, first[1].subjectIds[0]] };
+  const shared = { ...base, config: { ...base.config, exams: [joint] } };
+  assert.deepEqual(keepReferences(shared, { ...shared, ...without((s) => s.id === subjectId) }).config.exams![0].subjectIds, [first[1].subjectIds[0]]);
+  // Curso.
+  const courseId = first[0].courseIds[0];
+  const course = keepReferences(base, { ...base, courses: base.courses.filter((c) => c.id !== courseId), ...without((s) => s.courseId === courseId) });
+  assert.ok(validateState(course).valid && !course.config.exams!.some((e) => e.courseIds.includes(courseId)));
+  // Aula: borrada, el examen queda sin aula; renombrada, cambia también en el examen.
+  const roomId = first[0].roomId!;
+  const removed = keepReferences(base, { ...base, rooms: base.rooms.filter((r) => r.id !== roomId) });
+  assert.ok(removed.config.exams!.every((e) => e.roomId !== roomId) && removed.config.exams![0].room === undefined);
+  const renamed = keepReferences(base, { ...base, rooms: base.rooms.map((r) => (r.id === roomId ? { ...r, name: 'AULA MAGNA' } : r)) });
+  assert.equal(renamed.config.exams![0].room, 'AULA MAGNA');
+  // Franja horaria.
+  const slots = keepReferences(base, { ...base, config: { ...base.config, timeSlots: base.config.timeSlots.filter((x) => x.id !== slot) } });
+  assert.deepEqual(slots.config.subjectDateChanges!.map((c) => c.id), ['c2']);
+  // Lo que no toca referencias no crea un estado nuevo, y un examen que ya era huérfano se conserva.
+  assert.equal(keepReferences(base, base), base);
+  const edit = { ...base, sessions: [...base.sessions] };
+  assert.equal(keepReferences(base, edit), edit);
+  const orphan = { ...base, config: { ...base.config, exams: [{ ...first[0], subjectIds: ['ya-no-existe'] }] } };
+  assert.equal(keepReferences(orphan, { ...orphan, ...without((s) => s.id === subjectId) }).config.exams!.length, 1);
+  assert.match(deletionSummary(base, 'degree', 'deg-edsoc'), new RegExp(`4 cursos, \\d+ asignaturas, \\d+ clases, ${first.length} exámenes`));
+  return deletionSummary(base, 'degree', 'deg-edsoc');
 });
 
 console.log('\n=== Suite de Pruebas de Regresion — Gestor Horario eDUC ===\n');

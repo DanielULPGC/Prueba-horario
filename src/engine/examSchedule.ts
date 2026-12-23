@@ -41,6 +41,8 @@ export function professorIndex(state:AppState){
  };
 }
 
+/** Un examen del PDF puede ocupar varias aulas: «1.1, 1.2». */
+const roomKeys=(e:ExamEntry)=>(e.room??'').split(/[,;]/).map(roomKey).filter(Boolean);
 export type ExamIssue={id:string;severity:'error'|'warning';kind:'course'|'sameDay'|'room'|'professor'|'window'|'weekend'|'duplicate'|'shared'|'stale';message:string;examIds:string[]};
 const when=(e:ExamEntry)=>`${e.date.slice(8,10)}/${e.date.slice(5,7)}/${e.date.slice(0,4)} (${hourLabel(e)})`;
 
@@ -70,7 +72,6 @@ export function examIssues(state:AppState):ExamIssue[]{
  }
  // Una clase compartida entre titulaciones debería tener un solo examen. Si las dos fechas vienen de los PDF, la Facultad ya decidió separarlas y no se avisa.
  const fromPdf=(e:ExamEntry)=>e.source===undefined||e.source==='pdf';
- const roomKeys=(e:ExamEntry)=>(e.room??'').split(/[,;]/).map(roomKey).filter(Boolean);
  const byOffer=new Map<string,ExamEntry[]>();
  for(const e of exams)for(const k of offers.keys(e.subjectIds)){const id=`${e.call}|${k}`;(byOffer.get(id)??byOffer.set(id,[]).get(id)!).push(e);}
  for(const [,list] of byOffer){
@@ -93,7 +94,7 @@ export function examIssues(state:AppState):ExamIssue[]{
     if(overlaps(a,b))add({severity:'error',kind:'course',message:`${names}: «${a.subjectName}» y «${b.subjectName}» coinciden el ${when(a)}.`,examIds:[a.id,b.id]});
     else add({severity:'warning',kind:'sameDay',message:`${names}: «${a.subjectName}» y «${b.subjectName}» el mismo día (${a.date.slice(8,10)}/${a.date.slice(5,7)}).`,examIds:[a.id,b.id]});
    }
-   if(!bothElective&&overlaps(a,b)&&roomKey(a.room)&&roomKey(a.room)===roomKey(b.room)&&a.subjectName!==b.subjectName&&!offers.sameExam(a,b))
+   if(!bothElective&&overlaps(a,b)&&roomKeys(a).some(k=>roomKeys(b).includes(k))&&a.subjectName!==b.subjectName&&!offers.sameExam(a,b))
     add({severity:'warning',kind:'room',message:`Aula ${a.room}: «${a.subjectName}» y «${b.subjectName}» coinciden el ${when(a)}.`,examIds:[a.id,b.id]});
    if(overlaps(a,b)){
     const pa=profsOf(a),pb=profsOf(b);
@@ -106,7 +107,7 @@ export function examIssues(state:AppState):ExamIssue[]{
 }
 
 /** Aulas ocupadas por un examen (con hora) en una fecha. */
-const busyRooms=(exams:ExamEntry[],date:string,start:number,end:number)=>new Set(exams.filter(e=>e.date===date&&e.startHour!==undefined&&e.endHour!==undefined&&e.startHour<end&&start<e.endHour).map(e=>roomKey(e.room)).filter(Boolean));
+const busyRooms=(exams:ExamEntry[],date:string,start:number,end:number)=>new Set(exams.filter(e=>e.date===date&&e.startHour!==undefined&&e.endHour!==undefined&&e.startHour<end&&start<e.endHour).flatMap(roomKeys));
 
 /** Una unidad = una asignatura con todos sus grupos (mismo nombre, curso y semestre): comparten fecha de examen. */
 const unitKey=(state:AppState,s:Subject)=>`${state.courses.find(c=>c.id===s.courseId)?.yearNumber??0}|${s.semesterId}|${normalizeName(s.name)}`;

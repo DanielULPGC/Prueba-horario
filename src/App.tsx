@@ -55,6 +55,8 @@ import { QuickSearchModal, QuickSearchSelection } from './components/QuickSearch
 import { triggerDownload } from './utils/excelCsv';
 import { encodeFullBackup, type FullBackup } from './engine/fullBackup';
 import { useBackupReminder } from './store/useBackupReminder';
+import { deletionSummary } from './engine/references';
+import { validateState } from './engine/stateValidation';
 import { MAX_VERSIONS } from './engine/versionHistory';
 import { BrandLogo } from './components/BrandLogo';
 import { NewCourseDialog, type NewCourse } from './components/NewCourseDialog';
@@ -272,7 +274,17 @@ export default function App() {
   };
 
   const backup = useBackupReminder([state, weekly.ledgers], state.professors.length > 0 || (state.config.exams?.length ?? 0) > 0);
+  /** Borrar un elemento arrastra lo que depende de él: se dice cuánto antes de hacerlo. */
+  const confirmDelete = (kind: 'degree' | 'course' | 'subject' | 'room', id: string, name: string | undefined, remove: (id: string) => void) => {
+    if (kind === 'room' && state.rooms.length === 1) return showToast('Debe quedar al menos un aula.');
+    const extra = deletionSummary(state, kind, id);
+    if (extra && !window.confirm(`¿Eliminar «${name ?? id}»? ${kind === 'room' ? `${extra}.` : `También se eliminarán: ${extra}.`} Podrá deshacerlo con «Deshacer».`)) return;
+    remove(id);
+    showToast(`Se ha eliminado «${name ?? id}».`, true);
+  };
   const downloadFullBackup = () => {
+    const check = validateState(state);
+    if (!check.valid && !window.confirm(`El horario tiene un dato incoherente (${check.error}) y la aplicación no podría restaurar esta copia. Pulse «Deshacer» hasta que desaparezca el aviso. ¿Descargarla igualmente?`)) return;
     const content = encodeFullBackup({ state, weekly: weekly.ledgers, versions: versionHistory.versions, scenarios: store.scenarios });
     triggerDownload(new Blob([content], { type: 'application/json;charset=utf-8' }), `copia_completa_educ_${new Date().toISOString().slice(0, 10)}.json`);
     backup.done();
@@ -519,7 +531,7 @@ export default function App() {
         <div className="px-6 py-4 border-t border-slate-200 text-[11px] text-slate-500 space-y-0.5">
           <BrandLogo className="w-full h-auto mb-2" />
           <div>
-            {store.storageWarning?.startsWith('Cambios no guardados') ? 'Cambios sin guardar' : 'Guardado local activo'}
+            {store.storageWarning?.startsWith('Cambios no') ? 'Cambios sin guardar' : 'Guardado local activo'}
             {store.storageUsageKb > 0 && (
               <span className="font-mono tabular-nums text-slate-500">
                 {' '}· {store.storageUsageKb} kB
@@ -822,17 +834,17 @@ export default function App() {
                   store.upsertDegree(d);
                   showToast('Titulación guardada.');
                 }}
-                onDeleteDegree={store.deleteDegree}
+                onDeleteDegree={(id) => confirmDelete('degree', id, state.degrees.find((d) => d.id === id)?.name, store.deleteDegree)}
                 onUpsertCourse={(c) => {
                   store.upsertCourse(c);
                   showToast('Curso guardado.');
                 }}
-                onDeleteCourse={store.deleteCourse}
+                onDeleteCourse={(id) => confirmDelete('course', id, state.courses.find((c) => c.id === id)?.fullTitle, store.deleteCourse)}
                 onUpsertRoom={(r) => {
                   store.upsertRoom(r);
                   showToast('Aula guardada.');
                 }}
-                onDeleteRoom={store.deleteRoom}
+                onDeleteRoom={(id) => confirmDelete('room', id, state.rooms.find((r) => r.id === id)?.name, store.deleteRoom)}
                 onUpsertProfessor={(p) => {
                   store.upsertProfessor(p);
                 }}
@@ -841,7 +853,7 @@ export default function App() {
                   store.upsertSubject(s, replaced);
                   showToast('Asignatura guardada.');
                 }}
-                onDeleteSubject={store.deleteSubject}
+                onDeleteSubject={(id) => confirmDelete('subject', id, state.subjects.find((s) => s.id === id)?.name, store.deleteSubject)}
               />
             )}
 
